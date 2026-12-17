@@ -490,6 +490,55 @@ class FirebaseAiEngineProvider : AiEngineProvider {
         }
     }
 
+    internal fun buildSanitizedChatHistory(history: List<ChatMessage>, maxTurns: Int = 10): List<Pair<String, String>> {
+        if (history.isEmpty()) return emptyList()
+        val scanLimit = maxOf(maxTurns * 2, 20)
+        val cleaned = mutableListOf<Pair<String, String>>()
+
+        for (msg in history.takeLast(scanLimit)) {
+            val rawRole = msg.role.trim().lowercase()
+            if (rawRole == "error" || rawRole == "system") continue
+
+            val text = msg.content.trim()
+            if (text.isBlank()) continue
+
+            val role = if (rawRole == "assistant" || rawRole == "model") "model" else "user"
+            val isErrorMsg = role == "model" &&
+                (text == "Thinking..." || text.startsWith("Error:", ignoreCase = true))
+            if (isErrorMsg) {
+                if (cleaned.lastOrNull()?.first == "user") {
+                    cleaned.removeAt(cleaned.lastIndex)
+                }
+                continue
+            }
+
+            // Seed turns end with "model", so conversation history must start with "user".
+            if (cleaned.isEmpty() && role == "model") continue
+
+            val last = cleaned.lastOrNull()
+            if (last != null && last.first == role) {
+                if (role == "user") {
+                    // Replace/skip orphaned previous unanswered user turn so roles strictly alternate.
+                    cleaned[cleaned.lastIndex] = "user" to text
+                } else if (last.second != text) {
+                    cleaned[cleaned.lastIndex] = "model" to "${last.second}\n\n$text"
+                }
+                continue
+            }
+
+            cleaned.add(role to text)
+        }
+
+        // History passed to startChat() before sendMessageStream() must never end with "user".
+        while (cleaned.lastOrNull()?.first == "user") {
+            cleaned.removeAt(cleaned.lastIndex)
+        }
+
+        val evenLimit = maxOf(2, maxTurns - (maxTurns % 2))
+        val trimmed = if (cleaned.size > evenLimit) cleaned.takeLast(evenLimit) else cleaned
+        return if (trimmed.firstOrNull()?.first == "model") trimmed.drop(1) else trimmed
+    }
+
     override fun streamQuestionChat(
         questionContext: Question?,
         fallbackSnapshot: String?,
@@ -520,12 +569,12 @@ class FirebaseAiEngineProvider : AiEngineProvider {
             }
         }
 
+        val sanitizedTurns = buildSanitizedChatHistory(history, maxTurns = 10)
         val chatHistory = buildList {
             add(content("user") { text("Use this context for our study session:\n$contextHeader") })
             add(content("model") { text("Understood. I have loaded the question context and will keep every answer accurate and clearly grounded.") })
-            history.takeLast(10).forEach { msg ->
-                val role = if (msg.role == "assistant") "model" else "user"
-                add(content(role) { text(msg.content) })
+            sanitizedTurns.forEach { (role, text) ->
+                add(content(role) { text(text) })
             }
         }
 

@@ -96,6 +96,7 @@ const state = {
   chatSessions: [],
   activeChatSessionId: null,
   activeChatMessages: [],
+  failedChatMessageIds: new Set(),
 
   // Navigation & drawers
   tab: "home", // home | explore | chat | practice | progress | bookmarks | notes
@@ -768,9 +769,12 @@ async function sendRightSidebarPrompt(promptText) {
 
   const replyIdx = state.rightChatMessages.length - 1;
   try {
+    const cleanHistory = state.rightChatMessages
+      .slice(0, -2)
+      .filter(m => !m?.isError);
     const finalReply = await streamQuestionChatAI(state.firebaseApp, {
       questionContext: activeQ,
-      history: state.rightChatMessages.slice(0, -2),
+      history: cleanHistory,
       userPrompt: clean,
       onChunk: (accum) => {
         state.rightChatMessages[replyIdx].content = accum;
@@ -784,6 +788,8 @@ async function sendRightSidebarPrompt(promptText) {
     state.rightChatMessages[replyIdx].content = finalReply;
     await incrementAiUsage();
   } catch (e) {
+    state.rightChatMessages[replyIdx - 1].isError = true;
+    state.rightChatMessages[replyIdx].isError = true;
     state.rightChatMessages[replyIdx].content = "Error: " + (e?.message || "AI service unavailable.");
   } finally {
     state.rightChatBusy = false;
@@ -863,9 +869,13 @@ async function sendFullChatMessage() {
   const sessRef = doc(db, "users", uid, "chat_sessions", sessionId);
   const msgsCol = collection(db, "users", uid, "chat_sessions", sessionId, "messages");
 
+  let userMsgRef = null;
   try {
+    // Snapshot prior history BEFORE persisting the new user turn so onSnapshot never duplicates it.
+    const historyBeforeSend = (state.activeChatMessages || [])
+      .filter(m => m && !state.failedChatMessageIds.has(m.id));
     const imagePart = imgFile ? await fileToInlinePart(imgFile) : null;
-    await addDoc(msgsCol, {
+    userMsgRef = await addDoc(msgsCol, {
       role: "user",
       content: msgText.slice(0, 12000),
       hasImage: Boolean(imagePart),
@@ -873,12 +883,12 @@ async function sendFullChatMessage() {
     });
     const currentSess = state.chatSessions.find(s => s.id === sessionId);
     const linkedQ = currentSess?.questionId ? state.questions.find(q => q.id === currentSess.questionId) : null;
-    const prevCount = Number(currentSess?.messageCount || state.activeChatMessages.length || 0);
+    const prevCount = Number(currentSess?.messageCount || historyBeforeSend.length || 0);
 
     const reply = await streamQuestionChatAI(state.firebaseApp, {
       questionContext: linkedQ,
       fallbackSnapshot: currentSess?.questionSnapshot || "",
-      history: state.activeChatMessages,
+      history: historyBeforeSend,
       userPrompt: msgText,
       imagePart,
       onChunk: (accum) => {
@@ -887,7 +897,10 @@ async function sendFullChatMessage() {
       }
     });
 
-    const safeReply = String(reply || "").trim() || "I could not generate a response. Please retry.";
+    const safeReply = String(reply || "").trim();
+    if (!safeReply) {
+      throw new Error("AI chat returned an empty response. Please try again.");
+    }
     await addDoc(msgsCol, {
       role: "assistant",
       content: safeReply.slice(0, 12000),
@@ -902,6 +915,11 @@ async function sendFullChatMessage() {
     });
     await incrementAiUsage();
   } catch (e) {
+    if (userMsgRef?.id) {
+      state.failedChatMessageIds.add(userMsgRef.id);
+      await deleteDoc(userMsgRef).catch(() => {});
+      if (!state.chatInputDraft) state.chatInputDraft = msgText;
+    }
     state.chatError = e?.message || "AI chat failed. Please retry.";
   } finally {
     state.streamingChatText = null;

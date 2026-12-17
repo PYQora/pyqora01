@@ -8,80 +8,84 @@
   <link rel="apple-touch-icon" href="../logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Alata&family=Instrument+Sans:wght@400;500;600;700&family=Source+Code+Pro:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #f8f9fb;
+      --bg: #f8fafc;
       --surface: #ffffff;
       --subtle: #f1f5f9;
       --text: #0f172a;
       --muted: #475569;
       --border: #e2e8f0;
       --border-strong: #cbd5e1;
-      --primary: #1d4ed8;
-      --primary-hover: #1e40af;
+      --primary: #155eef;
+      --primary-hover: #0047c1;
       --on-primary: #ffffff;
-      --primary-soft: #eff6ff;
-      --primary-on-soft: #1e3a8a;
-      --emerald: #047857;
-      --emerald-hover: #065f46;
+      --primary-soft: #eff4ff;
+      --primary-on-soft: #003da9;
+      --emerald: #15803d;
+      --emerald-hover: #14532d;
       --on-emerald: #ffffff;
-      --emerald-soft: #ecfdf5;
-      --emerald-on-soft: #065f46;
-      --emerald-border: #a7f3d0;
-      --coral: #dc2626;
-      --coral-hover: #b91c1c;
+      --emerald-soft: #dcfce7;
+      --emerald-on-soft: #14532d;
+      --emerald-border: #bbf7d0;
+      --coral: #ba1a1a;
+      --coral-hover: #7f1d1d;
       --on-coral: #ffffff;
-      --coral-soft: #fef2f2;
-      --coral-on-soft: #991b1b;
+      --coral-soft: #fee2e2;
+      --coral-on-soft: #7f1d1d;
       --coral-border: #fecaca;
-      --amber-soft: #fffbeb;
-      --amber-on-soft: #92400e;
+      --amber-soft: #fef3c7;
+      --amber-on-soft: #78350f;
       --amber-border: #fde68a;
     }
     [data-theme="dark"] {
       --bg: #0b1120;
-      --surface: #111827;
+      --surface: #0f172a;
       --subtle: #1e293b;
-      --text: #f8fafc;
+      --text: #f1f5f9;
       --muted: #94a3b8;
-      --border: #1f2937;
-      --border-strong: #334155;
-      --primary: #60a5fa;
-      --primary-hover: #3b82f6;
-      --on-primary: #0b1120;
-      --primary-soft: #172554;
+      --border: #334155;
+      --border-strong: #475569;
+      --primary: #8ca8ff;
+      --primary-hover: #a6bcff;
+      --on-primary: #002979;
+      --primary-soft: rgba(21, 94, 239, 0.2);
       --primary-on-soft: #dbeafe;
-      --emerald: #34d399;
-      --emerald-hover: #10b981;
+      --emerald: #4ade80;
+      --emerald-hover: #22c55e;
       --on-emerald: #064e3b;
-      --emerald-soft: #064e3b;
-      --emerald-on-soft: #a7f3d0;
-      --emerald-border: #065f46;
-      --coral: #f87171;
-      --coral-hover: #ef4444;
-      --on-coral: #450a0a;
-      --coral-soft: #450a0a;
-      --coral-on-soft: #fecaca;
-      --coral-border: #7f1d1d;
-      --amber-soft: #451a03;
-      --amber-on-soft: #fde68a;
-      --amber-border: #78350f;
+      --emerald-soft: rgba(21, 128, 61, 0.22);
+      --emerald-on-soft: #bbf7d0;
+      --emerald-border: rgba(74, 222, 128, 0.32);
+      --coral: #ffb4ab;
+      --coral-hover: #f87171;
+      --on-coral: #690005;
+      --coral-soft: rgba(147, 0, 10, 0.32);
+      --coral-on-soft: #ffdad6;
+      --coral-border: rgba(255, 180, 171, 0.34);
+      --amber-soft: rgba(180, 83, 9, 0.24);
+      --amber-on-soft: #fef3c7;
+      --amber-border: rgba(251, 191, 36, 0.32);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg); color: var(--text); line-height: 1.55; min-height: 100vh;
       -webkit-font-smoothing: antialiased;
     }
-    h1, h2, h3, .brand-name {
-      font-family: "Plus Jakarta Sans", "Inter", -apple-system, sans-serif;
-      letter-spacing: -0.02em;
+    h1, h2, .brand-name {
+      font-family: "Alata", "Instrument Sans", -apple-system, sans-serif;
+      font-weight: 400;
+      letter-spacing: -0.015em;
       color: var(--text);
     }
-    h2 { font-size: 20px; font-weight: 700; line-height: 1.3; }
-    h3 { font-size: 16px; font-weight: 700; line-height: 1.35; }
-    .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace; }
+    h3 {
+      font-family: "Instrument Sans", -apple-system, sans-serif;
+      font-size: 16px; font-weight: 600; line-height: 1.35; color: var(--text);
+    }
+    h2 { font-size: 20px; line-height: 1.3; }
+    .mono { font-family: "Source Code Pro", ui-monospace, SFMono-Regular, monospace; }
 
     header {
       position: sticky; top: 0; z-index: 20;
@@ -94,37 +98,38 @@
       color: var(--text); text-decoration: none;
     }
     .brand-logo {
-      width: 28px; height: 28px; border-radius: 7px;
-      display: block; object-fit: contain;
+      width: 30px; height: 30px; border-radius: 8px;
+      display: block; object-fit: cover;
     }
     .auth-logo {
       width: 48px; height: 48px; border-radius: 12px;
-      margin: 0 auto 6px; display: block; object-fit: contain;
+      margin: 0 auto 6px; display: block; object-fit: cover;
     }
-    .brand-name { font-size: 17px; font-weight: 800; }
+    .brand-name { font-size: 19px; }
     .nav-tabs {
       display: flex; gap: 4px; flex-wrap: wrap;
-      background: var(--subtle); padding: 3px; border-radius: 10px;
+      background: var(--subtle); padding: 3px; border-radius: 8px;
       border: 1px solid var(--border);
     }
     .nav-tabs button {
       border: 1px solid transparent; background: transparent; color: var(--muted);
-      padding: 6px 12px; font-size: 13px; font-weight: 600; border-radius: 7px; min-height: 32px;
+      padding: 6px 12px; font-size: 13px; font-weight: 500; border-radius: 6px; min-height: 32px;
     }
     .nav-tabs button:hover { color: var(--text); background: transparent; }
     .nav-tabs button.active {
-      background: var(--surface); color: var(--text); border-color: var(--border);
+      background: var(--surface); color: var(--text); border-color: var(--border); font-weight: 600;
     }
 
     .container {
-      max-width: 980px; margin: 0 auto; padding: 24px 16px 64px;
+      max-width: 1024px; margin: 0 auto; padding: 24px 16px 64px;
       display: flex; flex-direction: column; gap: 16px;
     }
     .card {
       background: var(--surface); border: 1px solid var(--border);
-      border-radius: 14px; padding: 20px;
+      border-radius: 12px; padding: 20px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     }
-    .auth-card { max-width: 440px; width: 100%; margin: 24px auto; padding: 28px 24px; }
+    .auth-card { max-width: 440px; width: 100%; margin: 24px auto; padding: 28px 24px; border-radius: 16px; }
     .auth-header {
       display: flex; flex-direction: column; gap: 6px; text-align: center; margin-bottom: 4px;
     }
@@ -142,16 +147,16 @@
 
     .segmented {
       display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px;
-      padding: 4px; border-radius: 10px; background: var(--subtle);
+      padding: 4px; border-radius: 8px; background: var(--subtle);
       border: 1px solid var(--border);
     }
     .segmented button {
       border: 1px solid transparent; background: transparent; color: var(--muted);
-      padding: 8px 10px; font-size: 13px; font-weight: 600; border-radius: 7px; min-height: 36px;
+      padding: 8px 10px; font-size: 13px; font-weight: 500; border-radius: 6px; min-height: 36px;
     }
     .segmented button:hover { color: var(--text); background: transparent; }
     .segmented button.active {
-      background: var(--surface); color: var(--text); border-color: var(--border);
+      background: var(--surface); color: var(--text); border-color: var(--border); font-weight: 600;
     }
 
     .divider {
@@ -162,12 +167,12 @@
 
     button {
       font: inherit; font-size: 14px; cursor: pointer;
-      border-radius: 10px; border: 1px solid var(--border-strong);
+      border-radius: 8px; border: 1px solid var(--border);
       background: var(--surface); color: var(--text);
-      padding: 9px 14px; font-weight: 600; min-height: 40px;
-      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      padding: 9px 14px; font-weight: 500; min-height: 40px;
+      transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
     }
-    button:hover:not(:disabled) { background: var(--subtle); }
+    button:hover:not(:disabled) { background: var(--subtle); border-color: var(--border-strong); }
     button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
       outline: 2px solid var(--primary);
       outline-offset: 2px;
@@ -185,7 +190,7 @@
     button.small { padding: 6px 11px; font-size: 13px; border-radius: 8px; min-height: 34px; }
     button.link {
       border: none; background: transparent; color: var(--primary);
-      padding: 4px 2px; font-size: 13px; font-weight: 600; min-height: auto;
+      padding: 4px 2px; font-size: 13px; font-weight: 500; min-height: auto;
     }
     button.link:hover:not(:disabled) { background: transparent; text-decoration: underline; }
     .badge-remove {
@@ -196,21 +201,21 @@
 
     input, select, textarea {
       font: inherit; font-size: 14px; color: var(--text); background: var(--surface);
-      border: 1px solid var(--border-strong); border-radius: 10px; padding: 10px 12px;
+      border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
       width: 100%; min-height: 42px;
-      transition: border-color 0.15s ease;
+      transition: border-color 120ms ease-out;
     }
-    input:hover, select:hover, textarea:hover { border-color: var(--muted); }
+    input:hover, select:hover, textarea:hover { border-color: var(--border-strong); }
     textarea { min-height: 132px; resize: vertical; line-height: 1.5; }
-    textarea.mono-input { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace; font-size: 13px; }
+    textarea.mono-input { font-family: "Source Code Pro", ui-monospace, SFMono-Regular, monospace; font-size: 13px; }
     .field-note {
-      display: flex; align-items: center; padding: 10px 12px; border-radius: 10px;
+      display: flex; align-items: center; padding: 10px 12px; border-radius: 8px;
       background: var(--subtle); border: 1px solid var(--border); color: var(--muted); font-size: 13px;
     }
 
     .badge {
       display: inline-flex; align-items: center; gap: 6px;
-      padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 600;
+      padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 500;
       background: var(--primary-soft); color: var(--primary-on-soft);
       border: 1px solid var(--border);
     }

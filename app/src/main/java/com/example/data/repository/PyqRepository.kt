@@ -521,7 +521,7 @@ class PyqRepository(
         role: String,
         content: String,
         hasImage: Boolean = false
-    ): Result<Unit> {
+    ): Result<String> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val sessionRef = db.collection("users").document(uid).collection("chat_sessions").document(sessionId)
         val msgRef = sessionRef.collection("messages").document()
@@ -540,11 +540,37 @@ class PyqRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-            Result.success(Unit)
+            Result.success(msgRef.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, msgRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteChatMessage(sessionId: String, messageId: String): Result<Unit> {
+        if (sessionId.isBlank() || messageId.isBlank()) return Result.success(Unit)
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val sessionRef = db.collection("users").document(uid).collection("chat_sessions").document(sessionId)
+        val msgRef = sessionRef.collection("messages").document(messageId)
+        return try {
+            msgRef.delete().await()
+            val snap = sessionRef.get().await()
+            val currentCount = snap.getLong("messageCount") ?: 0L
+            if (currentCount > 0L) {
+                sessionRef.update(
+                    mapOf(
+                        "messageCount" to (currentCount - 1L).coerceAtLeast(0L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, msgRef.path)
             Result.failure(e)
         }
     }

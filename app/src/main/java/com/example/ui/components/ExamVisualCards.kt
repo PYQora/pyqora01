@@ -306,14 +306,14 @@ fun GraphicalExamCard(
                         }
                     } else if (exam.language != "English") {
                         Surface(
-                            color = Color(0xFFF59E0B),
-                            shape = RoundedCornerShape(8.dp)
+                            color = pyqColors.amberContainer,
+                            shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
                                 text = if (exam.language == "Hindi") "हिंदी" else exam.language,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.Black,
+                                color = pyqColors.onAmberContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }

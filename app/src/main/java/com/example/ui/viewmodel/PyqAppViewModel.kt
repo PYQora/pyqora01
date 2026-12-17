@@ -192,6 +192,8 @@ class PyqAppViewModel(
     private val _chatError = MutableStateFlow<String?>(null)
     val chatError: StateFlow<String?> = _chatError.asStateFlow()
 
+    private val failedChatMessageIds = mutableSetOf<String>()
+
     // --- PRACTICE SESSION ENGINE ---
 
     private val _practiceSession = MutableStateFlow<PracticeSessionState?>(null)
@@ -490,6 +492,54 @@ class PyqAppViewModel(
         }
     }
 
+    /**
+     * Produces a strictly alternating (user -> assistant) history list excluding failed
+     * message IDs, error messages, consecutive same-role turns, and any trailing unanswered
+     * user turn before dispatching the next prompt.
+     */
+    internal fun sanitizeChatHistoryForApi(messages: List<ChatMessage>): List<ChatMessage> {
+        if (messages.isEmpty()) return emptyList()
+        val cleaned = mutableListOf<ChatMessage>()
+        for (msg in messages.takeLast(20)) {
+            if (msg.id.isNotBlank() && msg.id in failedChatMessageIds) continue
+            val rawRole = msg.role.trim().lowercase()
+            if (rawRole == "error" || rawRole == "system") continue
+            val text = msg.content.trim()
+            if (text.isBlank()) continue
+
+            val normalizedRole = if (rawRole == "assistant" || rawRole == "model") "assistant" else "user"
+            val isErrorMsg = normalizedRole == "assistant" &&
+                (text == "Thinking..." || text.startsWith("Error:", ignoreCase = true))
+            if (isErrorMsg) {
+                if (cleaned.lastOrNull()?.role == "user") {
+                    cleaned.removeAt(cleaned.lastIndex)
+                }
+                continue
+            }
+
+            // Seed prompt ends with a model turn, so conversation history must start with "user".
+            if (cleaned.isEmpty() && normalizedRole == "assistant") continue
+
+            val last = cleaned.lastOrNull()
+            if (last != null && last.role == normalizedRole) {
+                if (normalizedRole == "user") {
+                    // Replace/skip orphaned previous unanswered user turn so roles strictly alternate.
+                    cleaned[cleaned.lastIndex] = msg.copy(role = "user", content = text)
+                } else if (last.content != text) {
+                    cleaned[cleaned.lastIndex] = last.copy(content = "${last.content}\n\n$text")
+                }
+                continue
+            }
+            cleaned.add(msg.copy(role = normalizedRole, content = text))
+        }
+
+        // Never leave a dangling unanswered "user" message at the end of API history.
+        while (cleaned.lastOrNull()?.role == "user") {
+            cleaned.removeAt(cleaned.lastIndex)
+        }
+        return if (cleaned.size > 10) cleaned.takeLast(10) else cleaned
+    }
+
     fun sendChatMessage(prompt: String, attachedImage: Bitmap? = null) {
         val cleanPrompt = prompt.trim()
         if (cleanPrompt.isBlank() && attachedImage == null) return
@@ -502,6 +552,8 @@ class PyqAppViewModel(
         viewModelScope.launch {
             _chatError.value = null
             _streamingAssistantText.value = ""
+            var createdSessionId: String? = null
+            var persistedUserMsgId: String? = null
             try {
                 var sessionId = _activeChatSessionId.value
                 if (sessionId.isNullOrBlank()) {
@@ -513,18 +565,19 @@ class PyqAppViewModel(
                     }
                     _activeChatSessionId.value = sessionId
                 }
+                createdSessionId = sessionId
 
                 val messageText = cleanPrompt.ifBlank { "Please analyze and solve the attached question image." }
-                val currentHistory = activeChatMessages.value
+                val currentHistory = sanitizeChatHistoryForApi(activeChatMessages.value)
 
-                repository.appendChatMessage(
+                persistedUserMsgId = repository.appendChatMessage(
                     sessionId = sessionId,
                     role = "user",
                     content = messageText,
                     hasImage = attachedImage != null
                 ).onFailure {
                     Log.w(TAG, "Failed to persist user chat message", it)
-                }
+                }.getOrNull()
 
                 val activeSession = (chatSessionsState.value as? UiState.Success)?.data
                     ?.firstOrNull { it.id == sessionId }
@@ -544,19 +597,28 @@ class PyqAppViewModel(
                     finalReply = accumulated
                     _streamingAssistantText.value = accumulated
                 }
-                if (finalReply.isNotBlank()) {
-                    repository.appendChatMessage(
-                        sessionId = sessionId,
-                        role = "assistant",
-                        content = finalReply,
-                        hasImage = false
-                    )
-                    repository.incrementAiUsage(profile)
+                if (finalReply.isBlank()) {
+                    throw IllegalStateException("AI returned an empty response. Please try again.")
                 }
+                repository.appendChatMessage(
+                    sessionId = sessionId,
+                    role = "assistant",
+                    content = finalReply,
+                    hasImage = false
+                )
+                repository.incrementAiUsage(profile)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Chat streaming failed", e)
+                val msgId = persistedUserMsgId
+                val sId = createdSessionId
+                if (!msgId.isNullOrBlank()) {
+                    failedChatMessageIds.add(msgId)
+                    if (!sId.isNullOrBlank()) {
+                        repository.deleteChatMessage(sId, msgId)
+                    }
+                }
                 _chatError.value = formatExactExceptionMessage(e)
             } finally {
                 _streamingAssistantText.value = null

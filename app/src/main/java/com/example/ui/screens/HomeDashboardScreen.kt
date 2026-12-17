@@ -86,6 +86,7 @@ import com.example.ui.components.GraphicalBranchPickerDialog
 import com.example.ui.components.GraphicalExamCard
 import com.example.ui.theme.LocalPyqColors
 import com.example.ui.theme.PyqSemanticColors
+import com.example.ui.theme.VerifiedEmeraldDark
 
 @Composable
 fun HomeDashboardScreen(
@@ -480,13 +481,13 @@ fun HomeDashboardScreen(
                                         text = "$overallPercent%",
                                         style = MaterialTheme.typography.headlineSmall,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFF34D399)
+                                        color = VerifiedEmeraldDark
                                     )
                                 }
 
                                 LinearProgressIndicator(
                                     progress = { overallProgress.coerceIn(0f, 1f) },
-                                    color = Color(0xFF34D399),
+                                    color = VerifiedEmeraldDark,
                                     trackColor = Color.White.copy(alpha = 0.25f),
                                     modifier = Modifier
                                         .fillMaxWidth()

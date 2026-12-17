@@ -367,6 +367,78 @@ Return ONLY a valid JSON object with keys:
   };
 }
 
+/**
+ * Sanitizes conversation history before passing it to Gemini `startChat`:
+ * 1. Excludes blank, pending ("Thinking..."), error, or failed messages (and their
+ *    unanswered preceding user turn).
+ * 2. Ensures roles strictly alternate (`user` -> `model` -> `user` -> `model`) starting
+ *    with `user` (since the seed context ends with `model`), skipping orphaned duplicate
+ *    `user` turns and merging consecutive `model` turns.
+ * 3. Guarantees the history sent to `startChat` NEVER ends with a `user` turn before
+ *    appending the outgoing prompt via `sendMessageStream`.
+ */
+export function sanitizeChatHistory(history = [], maxTurns = 10) {
+  if (!Array.isArray(history) || !history.length) return [];
+
+  const scanLimit = Math.max(maxTurns * 2, 20);
+  const cleaned = [];
+
+  for (const msg of history.slice(-scanLimit)) {
+    if (!msg || typeof msg !== "object") continue;
+
+    const rawRole = String(msg.role || "").trim().toLowerCase();
+    if (rawRole === "error" || rawRole === "system") continue;
+
+    const text = String(msg.content ?? msg.text ?? "").trim();
+    if (!text) continue;
+
+    const role = rawRole === "assistant" || rawRole === "model" ? "model" : "user";
+    const isErrorTurn =
+      Boolean(msg.isError || msg.failed || msg.status === "error") ||
+      (role === "model" && (text === "Thinking..." || /^error\s*:/i.test(text)));
+
+    if (isErrorTurn) {
+      if (role === "model" && cleaned.length && cleaned[cleaned.length - 1].role === "user") {
+        cleaned.pop();
+      }
+      continue;
+    }
+
+    // Seed context ends with "model", so the first turn of conversation history must be "user".
+    if (!cleaned.length && role === "model") {
+      continue;
+    }
+
+    const last = cleaned[cleaned.length - 1];
+    if (last && last.role === role) {
+      if (role === "user") {
+        // Skip the orphaned previous unanswered user turn so roles strictly alternate.
+        cleaned[cleaned.length - 1] = { role: "user", parts: [{ text }] };
+      } else {
+        const prevText = last.parts?.[0]?.text || "";
+        if (prevText !== text) {
+          last.parts = [{ text: prevText ? `${prevText}\n\n${text}` : text }];
+        }
+      }
+      continue;
+    }
+
+    cleaned.push({ role, parts: [{ text }] });
+  }
+
+  // Never end history with a "user" turn before calling sendMessageStream(outgoingParts).
+  while (cleaned.length && cleaned[cleaned.length - 1].role === "user") {
+    cleaned.pop();
+  }
+
+  const evenLimit = Math.max(2, maxTurns - (maxTurns % 2));
+  const trimmed = cleaned.length > evenLimit ? cleaned.slice(cleaned.length - evenLimit) : cleaned;
+  if (trimmed.length && trimmed[0].role !== "user") {
+    trimmed.shift();
+  }
+  return trimmed;
+}
+
 export async function streamQuestionChatAI(firebaseApp, {
   questionContext = null,
   fallbackSnapshot = "",
@@ -408,10 +480,7 @@ Rules:
   const chatHistory = [
     { role: "user", parts: [{ text: `Use this study context:\n${contextLines.join("\n")}` }] },
     { role: "model", parts: [{ text: "Understood. I have loaded the question context and will keep all explanations accurate and exam-focused." }] },
-    ...(history || []).slice(-10).map(m => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: String(m.content || "") }]
-    }))
+    ...sanitizeChatHistory(history, 10)
   ];
 
   const outgoingParts = [];
