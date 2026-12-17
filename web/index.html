@@ -199,6 +199,16 @@
       border-color: var(--primary-hover);
       color: var(--on-primary);
     }
+    .btn-dark-outline {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.28);
+      color: #ffffff;
+    }
+    .btn-dark-outline:hover {
+      background: rgba(255, 255, 255, 0.2);
+      border-color: rgba(255, 255, 255, 0.45);
+      color: #ffffff;
+    }
     .btn-lg { height: 44px; padding: 0 20px; }
 
     /* Hero Section */
@@ -398,11 +408,11 @@
     .portals-grid {
       display: grid;
       grid-template-columns: repeat(12, minmax(0, 1fr));
-      gap: 36px;
-      align-items: start;
+      gap: 48px;
+      align-items: center;
     }
     .benefits-col {
-      grid-column: span 5;
+      grid-column: span 6;
       display: flex;
       flex-direction: column;
       gap: 16px;
@@ -427,10 +437,13 @@
       flex-shrink: 0;
     }
     .portal-cards {
-      grid-column: span 7;
+      grid-column: span 6;
       display: grid;
       grid-template-columns: 1fr;
       gap: 20px;
+      width: 100%;
+      max-width: 540px;
+      justify-self: end;
     }
     .portal-card {
       background: var(--surface);
@@ -501,7 +514,7 @@
       .hero-copy, .hero-preview { grid-column: span 12; }
       .exams-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .steps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .benefits-col, .portal-cards { grid-column: span 12; }
+      .benefits-col, .portal-cards { grid-column: span 12; max-width: none; justify-self: stretch; }
     }
     @media (max-width: 680px) {
       .nav-links { display: none; }
@@ -696,7 +709,7 @@
       </div>
     </section>
 
-    <!-- Student & Admin Portals -->
+    <!-- Student Portal -->
     <section id="portals" class="band band-canvas">
       <div class="container portals-grid">
         <div class="benefits-col">
@@ -726,7 +739,7 @@
             </div>
             <div style="display:flex; gap:10px; flex-wrap:wrap;">
               <a class="btn btn-primary" style="flex:1; min-width:160px;" href="./user/">Open Student Portal →</a>
-              <a class="btn" style="flex:1; min-width:150px; background:rgba(255,255,255,0.12); border-color:rgba(255,255,255,0.28); color:#ffffff;" href="./user/?guest=1">Continue as Guest</a>
+              <a class="btn btn-dark-outline" style="flex:1; min-width:150px;" href="./user/?guest=1">Continue as Guest</a>
             </div>
           </article>
         </div>
