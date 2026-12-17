@@ -429,7 +429,7 @@
     .portal-cards {
       grid-column: span 7;
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: 1fr;
       gap: 20px;
     }
     .portal-card {
@@ -526,8 +526,7 @@
       <nav class="nav-links" aria-label="Portal navigation">
         <a href="#exams">Examinations</a>
         <a href="#how-it-works">How it works</a>
-        <a href="#portals">Portals</a>
-        <a href="./admin/">Admin Panel</a>
+        <a href="#portals">Student Portal</a>
       </nav>
 
       <div class="header-actions">
@@ -559,8 +558,7 @@
               Get Started
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
             </a>
-            <a class="btn btn-lg" href="./user/">Explore PYQs</a>
-            <a class="btn btn-ghost btn-lg" href="./admin/">Admin Panel</a>
+            <a class="btn btn-lg" href="./user/?guest=1">Continue as Guest</a>
           </div>
 
           <div class="hero-metrics">
@@ -719,28 +717,17 @@
                 <span style="padding:2px 8px; border-radius:9999px; background:#155eef; color:#ffffff; font-size:11px; font-weight:600;">Synced</span>
               </div>
               <h3 class="font-headline" style="font-size:24px; line-height:32px;">Student Practice Portal</h3>
-              <p style="font-size:13.5px; line-height:21px;">Sign in with Email, Phone OTP, or Google to access your exam workspace, AI Solver, practice tests, bookmarks, and notes.</p>
+              <p style="font-size:13.5px; line-height:21px;">Explore starter PYQs instantly as a guest, or sign in with Email, Phone OTP, or Google to sync your AI Solver, practice tests, bookmarks, and notes.</p>
               <ul>
                 <li>• Full verified PYQ archive &amp; KaTeX math</li>
                 <li>• Vision OCR Photo PYQ identification</li>
                 <li>• Live progress &amp; topic trend charts</li>
               </ul>
             </div>
-            <a class="btn btn-primary" style="width:100%;" href="./user/">Open Student Portal →</a>
-          </article>
-
-          <article class="portal-card">
-            <div style="display:flex; flex-direction:column; gap:10px;">
-              <span class="portal-kicker">Administrators</span>
-              <h3 class="font-headline" style="font-size:24px; line-height:32px;">Admin Content Panel</h3>
-              <p style="font-size:13.5px; line-height:21px; color:var(--text-secondary);">Manage exam catalogs (English &amp; हिंदी), sub-branches, bulk question staging via Normal Text or JSON, and verification.</p>
-              <ul style="color:var(--text);">
-                <li>• Exam &amp; sub-branch syllabus editor</li>
-                <li>• Bulk PYQ importer &amp; QA staging</li>
-                <li>• Student report triage &amp; approvals</li>
-              </ul>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <a class="btn btn-primary" style="flex:1; min-width:160px;" href="./user/">Open Student Portal →</a>
+              <a class="btn" style="flex:1; min-width:150px; background:rgba(255,255,255,0.12); border-color:rgba(255,255,255,0.28); color:#ffffff;" href="./user/?guest=1">Continue as Guest</a>
             </div>
-            <a class="btn" style="width:100%;" href="./admin/">Open Admin Panel →</a>
           </article>
         </div>
       </div>
@@ -757,7 +744,8 @@
         <a href="#exams">Exams</a>
         <a href="#how-it-works">How it works</a>
         <a href="./user/">Student Portal</a>
-        <a href="./admin/">Admin Panel</a>
+        <a href="./user/?guest=1">Continue as Guest</a>
+        <a href="./admin/">Admin Login</a>
         <span class="mono" style="font-size:12px;">pyqora-8842c</span>
       </div>
     </div>

@@ -336,12 +336,18 @@ export function resolveCanonicalSubjectName(raw, knownSubjects) {
   return found || clean;
 }
 
+export function normalizeSubBranch(raw) {
+  const clean = cleanLabel(raw);
+  if (!clean) return "";
+  return clean.toLowerCase() === "csc" ? "CSE" : clean;
+}
+
 export function resolvedSubBranches(exam) {
   if (!exam || !Array.isArray(exam.subBranches)) return [];
   const seen = new Set();
   const base = [];
   for (const raw of exam.subBranches) {
-    const clean = cleanLabel(raw);
+    const clean = normalizeSubBranch(raw);
     if (clean && !seen.has(clean.toLowerCase())) {
       seen.add(clean.toLowerCase());
       base.push(clean);
@@ -364,7 +370,7 @@ export function resolvedSubBranches(exam) {
 }
 
 export function defaultSubjectsForBranch(exam, branch) {
-  const clean = String(branch || "").trim();
+  const clean = normalizeSubBranch(branch);
   if (!clean) return Array.isArray(exam?.subjects) ? exam.subjects : [];
   const idLower = String(exam?.id || "").toLowerCase();
   const shortLower = String(exam?.shortName || "").toLowerCase();
@@ -382,10 +388,10 @@ export function defaultSubjectsForBranch(exam, branch) {
 
 export function resolvedSubjects(exam, subBranch) {
   if (!exam) return [];
-  const clean = String(subBranch || "").trim();
+  const clean = normalizeSubBranch(subBranch);
   if (clean) {
     if (exam.branchSubjects && typeof exam.branchSubjects === "object") {
-      const matchKey = Object.keys(exam.branchSubjects).find(k => k.toLowerCase() === clean.toLowerCase());
+      const matchKey = Object.keys(exam.branchSubjects).find(k => normalizeSubBranch(k).toLowerCase() === clean.toLowerCase());
       if (matchKey && Array.isArray(exam.branchSubjects[matchKey]) && exam.branchSubjects[matchKey].length > 0) {
         return deduplicateSubjects(exam.branchSubjects[matchKey]);
       }

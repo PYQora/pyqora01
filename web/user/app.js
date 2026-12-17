@@ -46,6 +46,7 @@ import {
   subjectsMatch,
   chaptersMatch
 } from "../exam-catalog.js";
+import { buildGuestExams, buildGuestQuestions } from "../guest-catalog.js";
 import {
   icon,
   subjectIconName,
@@ -83,6 +84,7 @@ const state = {
   cfg: loadFirebaseConfig(),
   firebaseApp: null,
   user: null,
+  guestMode: false,
   profile: null,
   isAdmin: false,
   loadingData: true,
@@ -96,6 +98,7 @@ const state = {
   chatSessions: [],
   activeChatSessionId: null,
   activeChatMessages: [],
+  guestChatMessagesBySession: {},
   failedChatMessageIds: new Set(),
 
   // Navigation & drawers
@@ -393,8 +396,88 @@ function buildDefaultProfilePayload(user, overrides = {}) {
   };
 }
 
+const GUEST_STORAGE_KEY = "pyqora_guest_workspace_v1";
+
+function loadGuestSnapshot() {
+  try {
+    const raw = localStorage.getItem(GUEST_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveGuestSnapshot() {
+  if (!state.guestMode) return;
+  try {
+    localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify({
+      profile: state.profile,
+      attempts: state.attempts,
+      bookmarks: state.bookmarks,
+      notes: state.notes
+    }));
+  } catch { /* ignore quota errors */ }
+}
+
+function enterGuestMode() {
+  const saved = loadGuestSnapshot();
+  const today = new Date().toISOString().slice(0, 10);
+  state.guestMode = true;
+  state.user = null;
+  state.isAdmin = false;
+  state.loadingData = false;
+  state.modal = null;
+  state.authError = "";
+  state.authInfo = "";
+  state.exams = buildGuestExams();
+  state.questions = buildGuestQuestions();
+  state.profile = saved?.profile || {
+    userId: "guest",
+    fullName: "Guest Student",
+    email: "",
+    primaryExamId: "gate_cse",
+    primarySubBranch: "CSE",
+    selectedExamIds: ["gate_cse"],
+    targetExamDate: "2027",
+    onboardingCompleted: true,
+    planTier: "free",
+    aiCallsToday: 0,
+    lastAiResetDate: today
+  };
+  state.attempts = Array.isArray(saved?.attempts) ? saved.attempts : [];
+  state.bookmarks = Array.isArray(saved?.bookmarks) ? saved.bookmarks : [];
+  state.notes = Array.isArray(saved?.notes) ? saved.notes : [];
+  state.chatSessions = [];
+  state.activeChatSessionId = null;
+  state.activeChatMessages = [];
+  state.guestChatMessagesBySession = {};
+  resetSolver();
+  showToast("Browsing in Guest Mode. Sign in anytime to sync across devices.");
+  render();
+}
+
+function exitGuestMode() {
+  state.guestMode = false;
+  state.modal = null;
+  state.profile = null;
+  state.attempts = [];
+  state.bookmarks = [];
+  state.notes = [];
+  state.chatSessions = [];
+  state.activeChatSessionId = null;
+  state.activeChatMessages = [];
+  state.guestChatMessagesBySession = {};
+  resetSolver();
+  render();
+}
+
 function initFirebase() {
+  const wantsGuest = new URLSearchParams(window.location.search).get("guest") === "1";
   if (!isFirebaseConfigured(state.cfg)) {
+    if (wantsGuest) {
+      enterGuestMode();
+      return;
+    }
     state.modal = "config";
     state.loadingData = false;
     render();
@@ -407,6 +490,10 @@ function initFirebase() {
     auth = getAuth(app);
     db = getFirestore(app, state.cfg.databaseId);
 
+    if (wantsGuest && !auth.currentUser) {
+      enterGuestMode();
+    }
+
     onAuthStateChanged(auth, async (user) => {
       unsubs.forEach(u => { try { u(); } catch {} });
       unsubs = [];
@@ -414,11 +501,14 @@ function initFirebase() {
       state.user = user;
       state.isAdmin = false;
       if (!user) {
-        state.profile = null;
-        state.loadingData = false;
-        render();
+        if (!state.guestMode) {
+          state.profile = null;
+          state.loadingData = false;
+          render();
+        }
         return;
       }
+      state.guestMode = false;
       state.loadingData = true;
       render();
       attachUserListeners(user);
@@ -517,7 +607,17 @@ function selectChatSession(sessionId) {
   state.activeChatSessionId = sessionId;
   state.chatError = "";
   if (chatMsgUnsub) { try { chatMsgUnsub(); } catch {} chatMsgUnsub = null; }
-  if (!sessionId || !state.user || !db) {
+  if (!sessionId) {
+    state.activeChatMessages = [];
+    render();
+    return;
+  }
+  if (state.guestMode && !state.user) {
+    state.activeChatMessages = [...(state.guestChatMessagesBySession[sessionId] || [])];
+    render();
+    return;
+  }
+  if (!state.user || !db) {
     state.activeChatMessages = [];
     render();
     return;
@@ -534,11 +634,17 @@ function selectChatSession(sessionId) {
 // FIRESTORE MUTATIONS (100% STRICT SCHEMA PARITY WITH ANDROID)
 // ============================================================================
 async function incrementAiUsage() {
-  if (!state.user || !db || !state.profile) return;
+  if (!state.profile) return;
   const today = new Date().toISOString().slice(0, 10);
   const nextCount = state.profile.lastAiResetDate === today
     ? Math.min(1000, Number(state.profile.aiCallsToday || 0) + 1)
     : 1;
+  if (state.guestMode && !state.user) {
+    state.profile = { ...state.profile, aiCallsToday: nextCount, lastAiResetDate: today };
+    saveGuestSnapshot();
+    return;
+  }
+  if (!state.user || !db) return;
   try {
     await updateDoc(doc(db, "users", state.user.uid), {
       aiCallsToday: nextCount,
@@ -549,6 +655,39 @@ async function incrementAiUsage() {
 }
 
 async function saveExamSelection(exam, subBranch) {
+  const applyWorkspaceReset = () => {
+    state.fYear = "All years";
+    state.fSubject = "All subjects";
+    state.fChapter = "All chapters";
+    state.fType = "All types";
+    state.fStatus = "All status";
+    state.fKeyword = "";
+    state.customQuestionQueue = null;
+    state.activeQuestionIndex = 0;
+    state.exploreOpenedSubject = null;
+    state.pickExamId = null;
+    state.pickBranch = null;
+    if (state.modal === "exam") state.modal = null;
+    resetSolver();
+    showToast(exam
+      ? `Active exam set to ${exam.shortName}${subBranch ? " • " + subBranch : ""}`
+      : "Switched to All Exams catalog");
+    render();
+  };
+
+  if (state.guestMode && !state.user) {
+    state.profile = {
+      ...(state.profile || {}),
+      primaryExamId: exam ? exam.id : null,
+      primarySubBranch: exam && subBranch ? subBranch : null,
+      selectedExamIds: exam ? [exam.id] : [],
+      onboardingCompleted: true
+    };
+    saveGuestSnapshot();
+    applyWorkspaceReset();
+    return;
+  }
+
   if (!state.user || !db) return;
   const profRef = doc(db, "users", state.user.uid);
   try {
@@ -567,33 +706,30 @@ async function saveExamSelection(exam, subBranch) {
         onboardingCompleted: true
       }));
     }
-    state.fYear = "All years";
-    state.fSubject = "All subjects";
-    state.fChapter = "All chapters";
-    state.fType = "All types";
-    state.fStatus = "All status";
-    state.fKeyword = "";
-    state.customQuestionQueue = null;
-    state.activeQuestionIndex = 0;
-    state.exploreOpenedSubject = null;
-    state.pickExamId = null;
-    state.pickBranch = null;
-    if (state.modal === "exam") state.modal = null;
-    resetSolver();
-    showToast(exam
-      ? `Active exam set to ${exam.shortName}${subBranch ? " • " + subBranch : ""}`
-      : "Switched to All Exams catalog");
-    render();
+    applyWorkspaceReset();
   } catch (e) {
     showToast("Could not update exam: " + e.message);
   }
 }
 
 async function saveProfileBasics(fullName, targetExamDate) {
-  if (!state.user || !db) return;
   const cleanName = String(fullName || "").trim().slice(0, 120);
   if (!cleanName) return showToast("Name cannot be empty.");
   const cleanDate = String(targetExamDate || "").trim().slice(0, 40);
+
+  if (state.guestMode && !state.user) {
+    state.profile = {
+      ...(state.profile || {}),
+      fullName: cleanName,
+      targetExamDate: cleanDate || null
+    };
+    saveGuestSnapshot();
+    showToast("Guest profile updated locally.");
+    render();
+    return;
+  }
+
+  if (!state.user || !db) return;
   try {
     await updateDoc(doc(db, "users", state.user.uid), {
       fullName: cleanName,
@@ -608,8 +744,8 @@ async function saveProfileBasics(fullName, targetExamDate) {
 }
 
 async function recordAttempt(q, ans, correct, practiceMode = "viewer", timeTakenSeconds = 30, sessionId = null) {
-  if (!state.user || !db || !q || q.verificationStatus === "ai_generated") return;
-  const payload = {
+  if (!q || q.verificationStatus === "ai_generated") return;
+  const basePayload = {
     questionId: q.id,
     examId: q.examId,
     examShortName: String(q.examShortName || "Exam").slice(0, 30),
@@ -618,20 +754,67 @@ async function recordAttempt(q, ans, correct, practiceMode = "viewer", timeTaken
     selectedAnswer: String(ans || "").slice(0, 500),
     correct: Boolean(correct),
     timeTakenSeconds: Math.min(7200, Math.max(0, Math.round(timeTakenSeconds))),
-    practiceMode: ["viewer", "untimed", "timed", "retry"].includes(practiceMode) ? practiceMode : "viewer",
-    attemptedAt: serverTimestamp()
+    practiceMode: ["viewer", "untimed", "timed", "retry"].includes(practiceMode) ? practiceMode : "viewer"
   };
-  if (sessionId) payload.sessionId = String(sessionId).slice(0, 128);
+  if (sessionId) basePayload.sessionId = String(sessionId).slice(0, 128);
+
+  if (state.guestMode && !state.user) {
+    state.attempts = [
+      {
+        id: `guest_att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        ...basePayload,
+        attemptedAt: { seconds: Math.floor(Date.now() / 1000) }
+      },
+      ...state.attempts
+    ];
+    saveGuestSnapshot();
+    render();
+    return;
+  }
+
+  if (!state.user || !db) return;
   try {
-    await addDoc(collection(db, "users", state.user.uid, "attempts"), payload);
+    await addDoc(collection(db, "users", state.user.uid, "attempts"), {
+      ...basePayload,
+      attemptedAt: serverTimestamp()
+    });
   } catch (e) {
     showToast("Attempt save failed: " + e.message);
   }
 }
 
 async function toggleBookmark(q) {
-  if (!state.user || !db || !q) return;
+  if (!q) return;
   const existing = state.bookmarks.find(b => b.questionId === q.id);
+
+  if (state.guestMode && !state.user) {
+    if (existing) {
+      state.bookmarks = state.bookmarks.filter(b => b.questionId !== q.id);
+      showToast("Removed from bookmarks");
+    } else {
+      state.bookmarks = [
+        {
+          id: q.id,
+          questionId: q.id,
+          examId: q.examId,
+          examShortName: String(q.examShortName || "Exam").slice(0, 30),
+          subjectName: String(q.subjectName || "General").slice(0, 100),
+          topicName: String(q.topicName || "General").slice(0, 120),
+          year: Math.min(2035, Math.max(1950, Number(q.year) || 2024)),
+          questionSnippet: String(q.questionText || "").trim().slice(0, 380) || "Saved PYQ",
+          folderTag: "High Yield",
+          createdAt: { seconds: Math.floor(Date.now() / 1000) }
+        },
+        ...state.bookmarks
+      ];
+      showToast("Saved to bookmarks");
+    }
+    saveGuestSnapshot();
+    render();
+    return;
+  }
+
+  if (!state.user || !db) return;
   try {
     if (existing) {
       await deleteDoc(doc(db, "users", state.user.uid, "bookmarks", existing.id));
@@ -656,10 +839,45 @@ async function toggleBookmark(q) {
 }
 
 async function saveStudyNote(noteId, title, noteText, linkedQuestion = null) {
-  if (!state.user || !db) return;
   const cleanTitle = String(title || "").trim().slice(0, 160);
   const cleanBody = String(noteText || "").trim().slice(0, 5000);
   if (!cleanTitle || !cleanBody) return showToast("Enter both title and note content.");
+
+  if (state.guestMode && !state.user) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (noteId) {
+      state.notes = state.notes.map(n => n.id === noteId ? {
+        ...n,
+        title: cleanTitle,
+        noteText: cleanBody,
+        topicName: linkedQuestion?.topicName ? String(linkedQuestion.topicName).slice(0, 120) : (n.topicName || null),
+        updatedAt: { seconds: nowSec }
+      } : n);
+    } else {
+      state.notes = [
+        {
+          id: `guest_note_${Date.now()}`,
+          title: cleanTitle,
+          noteText: cleanBody,
+          ...(linkedQuestion ? {
+            questionId: linkedQuestion.id,
+            examShortName: String(linkedQuestion.examShortName || "").slice(0, 30),
+            topicName: String(linkedQuestion.topicName || "").slice(0, 120)
+          } : {}),
+          createdAt: { seconds: nowSec },
+          updatedAt: { seconds: nowSec }
+        },
+        ...state.notes
+      ];
+    }
+    saveGuestSnapshot();
+    state.modal = null;
+    showToast("Study note saved locally.");
+    render();
+    return;
+  }
+
+  if (!state.user || !db) return;
   try {
     if (noteId) {
       const existingNote = state.notes.find(n => n.id === noteId);
@@ -695,7 +913,15 @@ async function saveStudyNote(noteId, title, noteText, linkedQuestion = null) {
 }
 
 async function deleteStudyNote(noteId) {
-  if (!state.user || !db || !noteId) return;
+  if (!noteId) return;
+  if (state.guestMode && !state.user) {
+    state.notes = state.notes.filter(n => n.id !== noteId);
+    saveGuestSnapshot();
+    showToast("Note deleted.");
+    render();
+    return;
+  }
+  if (!state.user || !db) return;
   try {
     await deleteDoc(doc(db, "users", state.user.uid, "notes", noteId));
     showToast("Note deleted.");
@@ -705,7 +931,12 @@ async function deleteStudyNote(noteId) {
 }
 
 async function submitQuestionReport(q, reason, details) {
-  if (!state.user || !db || !q) return;
+  if (!q) return;
+  if (state.guestMode && !state.user) {
+    showToast("Sign in with an account to report a question.");
+    return;
+  }
+  if (!state.user || !db) return;
   const cleanReason = String(reason || "").trim().slice(0, 120);
   if (!cleanReason) return showToast("Please provide a reason.");
   try {
@@ -798,9 +1029,46 @@ async function sendRightSidebarPrompt(promptText) {
 }
 
 async function startOrOpenChatSession(question = null, initialPrompt = null) {
-  if (!state.user || !db) return;
   const existing = question ? state.chatSessions.find(s => s.questionId === question.id) : null;
   let sessionId = existing?.id || null;
+
+  if (state.guestMode && !state.user) {
+    if (!sessionId) {
+      sessionId = `guest_sess_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const title = question
+        ? `${question.examShortName} ${question.year} • ${question.topicName}`.slice(0, 160)
+        : "New PYQ Study Session";
+      state.chatSessions = [
+        {
+          id: sessionId,
+          title,
+          lastMessagePreview: "",
+          messageCount: 0,
+          ...(question ? {
+            questionId: question.id,
+            examShortName: String(question.examShortName || "").slice(0, 30),
+            questionSnapshot: String(question.questionText || "").slice(0, 3800)
+          } : {}),
+          createdAt: { seconds: nowSec },
+          updatedAt: { seconds: nowSec }
+        },
+        ...state.chatSessions
+      ];
+      state.guestChatMessagesBySession[sessionId] = [];
+    }
+    state.tab = "chat";
+    state.aiPageMode = "chat";
+    selectChatSession(sessionId);
+    render();
+    if (initialPrompt) {
+      state.chatInputDraft = initialPrompt;
+      sendFullChatMessage();
+    }
+    return;
+  }
+
+  if (!state.user || !db) return;
   if (!sessionId) {
     const title = question
       ? `${question.examShortName} ${question.year} • ${question.topicName}`.slice(0, 160)
@@ -844,8 +1112,87 @@ async function sendFullChatMessage() {
     render();
     return;
   }
+  if (!state.firebaseApp) {
+    state.chatError = "Firebase AI is unavailable because Firebase is not configured.";
+    render();
+    return;
+  }
 
   state.chatError = "";
+  const msgText = prompt || "Please analyze and solve the attached question image.";
+
+  if (state.guestMode && !state.user) {
+    let sessionId = state.activeChatSessionId;
+    if (!sessionId) {
+      sessionId = `guest_sess_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const nowSec = Math.floor(Date.now() / 1000);
+      state.chatSessions = [
+        {
+          id: sessionId,
+          title: (prompt || "Question Image Doubt").slice(0, 120),
+          lastMessagePreview: "",
+          messageCount: 0,
+          createdAt: { seconds: nowSec },
+          updatedAt: { seconds: nowSec }
+        },
+        ...state.chatSessions
+      ];
+      state.guestChatMessagesBySession[sessionId] = [];
+      selectChatSession(sessionId);
+    }
+
+    state.chatInputDraft = "";
+    state.chatImageFile = null;
+    state.streamingChatText = "";
+    const userMsgId = `guest_msg_${Date.now()}_u`;
+    const listRef = state.guestChatMessagesBySession[sessionId] || (state.guestChatMessagesBySession[sessionId] = []);
+    const historyBeforeSend = listRef.filter(m => m && !state.failedChatMessageIds.has(m.id));
+    listRef.push({ id: userMsgId, role: "user", content: msgText.slice(0, 12000), hasImage: Boolean(imgFile) });
+    state.activeChatMessages = [...listRef];
+    render();
+
+    try {
+      const imagePart = imgFile ? await fileToInlinePart(imgFile) : null;
+      const currentSess = state.chatSessions.find(s => s.id === sessionId);
+      const linkedQ = currentSess?.questionId ? state.questions.find(q => q.id === currentSess.questionId) : null;
+      const reply = await streamQuestionChatAI(state.firebaseApp, {
+        questionContext: linkedQ,
+        fallbackSnapshot: currentSess?.questionSnapshot || "",
+        history: historyBeforeSend,
+        userPrompt: msgText,
+        imagePart,
+        onChunk: (accum) => {
+          state.streamingChatText = accum;
+          render();
+        }
+      });
+      const safeReply = String(reply || "").trim();
+      if (!safeReply) {
+        throw new Error("AI chat returned an empty response. Please try again.");
+      }
+      listRef.push({ id: `guest_msg_${Date.now()}_a`, role: "assistant", content: safeReply.slice(0, 12000), hasImage: false });
+      state.activeChatMessages = [...listRef];
+      state.chatSessions = state.chatSessions.map(s => s.id === sessionId ? {
+        ...s,
+        lastMessagePreview: safeReply.slice(0, 380),
+        messageCount: listRef.length,
+        updatedAt: { seconds: Math.floor(Date.now() / 1000) }
+      } : s);
+      await incrementAiUsage();
+    } catch (e) {
+      state.failedChatMessageIds.add(userMsgId);
+      state.guestChatMessagesBySession[sessionId] = listRef.filter(m => m.id !== userMsgId);
+      state.activeChatMessages = [...state.guestChatMessagesBySession[sessionId]];
+      if (!state.chatInputDraft) state.chatInputDraft = msgText;
+      state.chatError = e?.message || "AI chat failed. Please retry.";
+    } finally {
+      state.streamingChatText = null;
+      render();
+    }
+    return;
+  }
+
+  if (!state.user || !db) return;
   let sessionId = state.activeChatSessionId;
   if (!sessionId) {
     const ref = await addDoc(collection(db, "users", state.user.uid, "chat_sessions"), {
@@ -859,7 +1206,6 @@ async function sendFullChatMessage() {
     selectChatSession(sessionId);
   }
 
-  const msgText = prompt || "Please analyze and solve the attached question image.";
   state.chatInputDraft = "";
   state.chatImageFile = null;
   state.streamingChatText = "";
@@ -1285,6 +1631,7 @@ function renderAuthShell() {
 
   formCard.appendChild(el("div", { class: "divider" }, "or continue with"));
   formCard.appendChild(el("button", { style: "width:100%;", disabled: state.authBusy, onClick: handleGoogleSignIn }, "Continue with Google"));
+  formCard.appendChild(el("button", { class: "btn-soft", style: "width:100%;", disabled: state.authBusy, onClick: enterGuestMode }, "Continue as Guest"));
   formCard.appendChild(el("div", { class: "between", style: "padding-top:6px;" },
     el("a", { href: "../", class: "muted", style: "text-decoration:none; font-weight:600;" }, "← Portal Home"),
     el("button", { class: "btn-link", onClick: () => { state.modal = "config"; render(); } }, "Firebase Setup")
@@ -1451,7 +1798,7 @@ function renderLeftSidebar(exam, branch, scopedQs) {
       el("button", {
         class: "nav-item",
         onClick: () => { state.modal = "profile"; state.mobileLeftOpen = false; render(); }
-      }, icon("user", "ico-sm"), el("span", {}, "Profile & Sync"))
+      }, icon("user", "ico-sm"), el("span", {}, state.guestMode && !state.user ? "Guest Profile & Sign In" : "Profile & Sync"))
     )
   );
 
@@ -2433,7 +2780,9 @@ function renderActiveModal(ctx) {
 
         el("div", { class: "between", style: "padding-top:6px;" },
           el("button", { class: "btn-sm", onClick: () => { state.modal = "config"; render(); } }, icon("settings", "ico-sm"), "Firebase Setup"),
-          el("button", { class: "btn-danger-soft btn-sm", onClick: () => { close(); signOut(auth); } }, icon("logout", "ico-sm"), "Sign Out")
+          state.guestMode && !state.user
+            ? el("button", { class: "btn-primary btn-sm", onClick: () => { close(); exitGuestMode(); } }, icon("user", "ico-sm"), "Sign In to Sync")
+            : el("button", { class: "btn-danger-soft btn-sm", onClick: () => { close(); signOut(auth); } }, icon("logout", "ico-sm"), "Sign Out")
         )
       )
     );
@@ -2579,7 +2928,7 @@ function render() {
     }
   };
 
-  if (!state.user) {
+  if (!state.user && !state.guestMode) {
     mount.appendChild(renderAuthShell());
     const modal = renderActiveModal(ctx);
     if (modal) mount.appendChild(modal);
@@ -2640,7 +2989,7 @@ function render() {
 // ============================================================================
 window.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-    if (!state.user) return;
+    if (!state.user && !state.guestMode) return;
     e.preventDefault();
     state.modal = state.modal === "search" ? null : "search";
     render();
@@ -2666,7 +3015,7 @@ window.addEventListener("keydown", (e) => {
 
 // Wait briefly if KaTeX defer script finishes after initial render
 window.addEventListener("load", () => {
-  if (state.user) render();
+  if (state.user || state.guestMode) render();
 });
 
 initFirebase();

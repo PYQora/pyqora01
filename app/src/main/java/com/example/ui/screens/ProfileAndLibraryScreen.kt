@@ -125,6 +125,7 @@ fun ProfileAndLibraryScreen(
     onSignOut: () -> Unit
 ) {
     val pyqColors = LocalPyqColors.current
+    val isGuest = profile?.userId == com.example.ui.viewmodel.PyqAppViewModel.GUEST_USER_ID
     var activeView by rememberSaveable(initialSubTab) { mutableIntStateOf(initialSubTab.coerceIn(0, 4)) }
     var bookmarkExamFilter by rememberSaveable { mutableStateOf("All") }
     var noteSearch by rememberSaveable { mutableStateOf("") }
@@ -283,7 +284,7 @@ fun ProfileAndLibraryScreen(
                                         color = MaterialTheme.colorScheme.onBackground
                                     )
                                     Text(
-                                        text = "$examDisplay • $targetYear",
+                                        text = if (isGuest) "Guest Mode (Local only) • $examDisplay • $targetYear" else "$examDisplay • $targetYear",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -696,9 +697,9 @@ fun ProfileAndLibraryScreen(
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
                                     ProfileMenuRow(
                                         icon = Icons.AutoMirrored.Rounded.Logout,
-                                        label = "Logout",
+                                        label = if (isGuest) "Sign In to Sync" else "Logout",
                                         trailingText = null,
-                                        tint = ErrorCoral,
+                                        tint = if (isGuest) MaterialTheme.colorScheme.primary else ErrorCoral,
                                         onClick = onSignOut,
                                         testTag = "profile_sign_out_button"
                                     )

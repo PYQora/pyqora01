@@ -35,6 +35,7 @@ import com.example.data.model.TopicAnalytics
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.repository.PyqRepository
+import com.example.data.seed.VerifiedCatalogSeed
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -60,57 +61,131 @@ class PyqAppViewModel(
     val currentUserId: String
 ) : ViewModel() {
 
+    companion object {
+        const val GUEST_USER_ID = "guest_local_user"
+    }
+
+    val isGuestMode: Boolean = currentUserId == GUEST_USER_ID
     val aiProviderName: String = aiEngine.providerName
+
+    private val guestProfileFlow = MutableStateFlow<UserProfile?>(
+        if (isGuestMode) {
+            UserProfile(
+                id = GUEST_USER_ID,
+                userId = GUEST_USER_ID,
+                fullName = "Guest Student",
+                email = "",
+                primaryExamId = "gate_cse",
+                primarySubBranch = "CSE",
+                selectedExamIds = listOf("gate_cse"),
+                targetExamDate = "2027",
+                onboardingCompleted = true,
+                planTier = "free",
+                aiCallsToday = 0,
+                lastAiResetDate = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+            )
+        } else null
+    )
+    private val guestAttemptsFlow = MutableStateFlow<List<Attempt>>(emptyList())
+    private val guestBookmarksFlow = MutableStateFlow<List<Bookmark>>(emptyList())
+    private val guestNotesFlow = MutableStateFlow<List<StudyNote>>(emptyList())
+    private val guestChatSessionsFlow = MutableStateFlow<List<ChatSession>>(emptyList())
+    private val guestChatMessagesMap = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
 
     // --- REAL-TIME FIRESTORE STREAMS WITH TWO-TIER ERROR UNWRAPPING ---
 
     val userProfileState: StateFlow<UiState<UserProfile?>> =
-        repository.observeUserProfile(currentUserId)
-            .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
-            .catch { emit(unwrapFirestoreError(it, "Failed to load user profile")) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        if (isGuestMode) {
+            guestProfileFlow
+                .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Success(guestProfileFlow.value))
+        } else {
+            repository.observeUserProfile(currentUserId)
+                .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
+                .catch { emit(unwrapFirestoreError(it, "Failed to load user profile")) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        }
 
     val examsState: StateFlow<UiState<List<Exam>>> =
-        repository.observeActiveExams(currentUserId)
-            .map<List<Exam>, UiState<List<Exam>>> { UiState.Success(it) }
-            .catch { emit(unwrapFirestoreError(it, "Failed to load exams")) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        if (isGuestMode) {
+            flowOf(UiState.Success(VerifiedCatalogSeed.buildExams()))
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Success(VerifiedCatalogSeed.buildExams()))
+        } else {
+            repository.observeActiveExams(currentUserId)
+                .map<List<Exam>, UiState<List<Exam>>> { UiState.Success(it) }
+                .catch { emit(unwrapFirestoreError(it, "Failed to load exams")) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        }
 
     val papersState: StateFlow<UiState<List<ExamPaper>>> =
-        repository.observeVerifiedPapers(currentUserId)
-            .map<List<ExamPaper>, UiState<List<ExamPaper>>> { UiState.Success(it) }
-            .catch { emit(unwrapFirestoreError(it, "Failed to load papers")) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        if (isGuestMode) {
+            flowOf(UiState.Success(VerifiedCatalogSeed.buildExamPapers()))
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Success(VerifiedCatalogSeed.buildExamPapers()))
+        } else {
+            repository.observeVerifiedPapers(currentUserId)
+                .map<List<ExamPaper>, UiState<List<ExamPaper>>> { UiState.Success(it) }
+                .catch { emit(unwrapFirestoreError(it, "Failed to load papers")) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        }
 
     val questionsState: StateFlow<UiState<List<Question>>> =
-        repository.observeVerifiedQuestions(currentUserId)
-            .map<List<Question>, UiState<List<Question>>> { UiState.Success(it) }
-            .catch { emit(unwrapFirestoreError(it, "Failed to load verified PYQs")) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        if (isGuestMode) {
+            flowOf(UiState.Success(VerifiedCatalogSeed.buildQuestions()))
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Success(VerifiedCatalogSeed.buildQuestions()))
+        } else {
+            repository.observeVerifiedQuestions(currentUserId)
+                .map<List<Question>, UiState<List<Question>>> { UiState.Success(it) }
+                .catch { emit(unwrapFirestoreError(it, "Failed to load verified PYQs")) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        }
 
     val attemptsState: StateFlow<UiState<List<Attempt>>> =
-        repository.observeAttempts(currentUserId)
-            .map<List<Attempt>, UiState<List<Attempt>>> { UiState.Success(it) }
-            .catch { emit(unwrapFirestoreError(it, "Failed to load attempt history")) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        if (isGuestMode) {
+            guestAttemptsFlow
+                .map<List<Attempt>, UiState<List<Attempt>>> { UiState.Success(it) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Success(emptyList()))
+        } else {
+            repository.observeAttempts(currentUserId)
+                .map<List<Attempt>, UiState<List<Attempt>>> { UiState.Success(it) }
+                .catch { emit(unwrapFirestoreError(it, "Failed to load attempt history")) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        }
 
     val bookmarksState: StateFlow<UiState<List<Bookmark>>> =
-        repository.observeBookmarks(currentUserId)
-            .map<List<Bookmark>, UiState<List<Bookmark>>> { UiState.Success(it) }
-            .catch { emit(unwrapFirestoreError(it, "Failed to load bookmarks")) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        if (isGuestMode) {
+            guestBookmarksFlow
+                .map<List<Bookmark>, UiState<List<Bookmark>>> { UiState.Success(it) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Success(emptyList()))
+        } else {
+            repository.observeBookmarks(currentUserId)
+                .map<List<Bookmark>, UiState<List<Bookmark>>> { UiState.Success(it) }
+                .catch { emit(unwrapFirestoreError(it, "Failed to load bookmarks")) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        }
 
     val notesState: StateFlow<UiState<List<StudyNote>>> =
-        repository.observeNotes(currentUserId)
-            .map<List<StudyNote>, UiState<List<StudyNote>>> { UiState.Success(it) }
-            .catch { emit(unwrapFirestoreError(it, "Failed to load study notes")) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        if (isGuestMode) {
+            guestNotesFlow
+                .map<List<StudyNote>, UiState<List<StudyNote>>> { UiState.Success(it) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Success(emptyList()))
+        } else {
+            repository.observeNotes(currentUserId)
+                .map<List<StudyNote>, UiState<List<StudyNote>>> { UiState.Success(it) }
+                .catch { emit(unwrapFirestoreError(it, "Failed to load study notes")) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        }
 
     val chatSessionsState: StateFlow<UiState<List<ChatSession>>> =
-        repository.observeChatSessions(currentUserId)
-            .map<List<ChatSession>, UiState<List<ChatSession>>> { UiState.Success(it) }
-            .catch { emit(unwrapFirestoreError(it, "Failed to load AI chat sessions")) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        if (isGuestMode) {
+            guestChatSessionsFlow
+                .map<List<ChatSession>, UiState<List<ChatSession>>> { UiState.Success(it) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Success(emptyList()))
+        } else {
+            repository.observeChatSessions(currentUserId)
+                .map<List<ChatSession>, UiState<List<ChatSession>>> { UiState.Success(it) }
+                .catch { emit(unwrapFirestoreError(it, "Failed to load AI chat sessions")) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        }
 
     // --- ADMIN ROLE & ADMIN STREAMS ---
 
@@ -177,7 +252,9 @@ class PyqAppViewModel(
     val activeChatMessages: StateFlow<List<ChatMessage>> = _activeChatSessionId
         .flatMapLatest { sessionId ->
             if (sessionId.isNullOrBlank()) flowOf(emptyList())
-            else repository.observeChatMessages(currentUserId, sessionId)
+            else if (isGuestMode) {
+                guestChatMessagesMap.map { it[sessionId].orEmpty() }
+            } else repository.observeChatMessages(currentUserId, sessionId)
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
@@ -222,6 +299,10 @@ class PyqAppViewModel(
     }
 
     private fun bootstrapSession() {
+        if (isGuestMode) {
+            _isAdmin.value = false
+            return
+        }
         viewModelScope.launch {
             repository.ensureUserProfileExists()
             val adminStatus = repository.checkIsAdmin(currentUserId)
@@ -262,6 +343,23 @@ class PyqAppViewModel(
         targetDate: String?,
         onComplete: () -> Unit = {}
     ) {
+        if (isGuestMode) {
+            val cleanBranch = ExamCatalogHelper.normalizeSubBranch(primarySubBranch)
+            guestProfileFlow.value = guestProfileFlow.value?.copy(
+                primaryExamId = primaryExamId,
+                primarySubBranch = cleanBranch,
+                selectedExamIds = selectedExamIds,
+                targetExamDate = targetDate,
+                onboardingCompleted = true
+            )
+            _feedbackMessage.value = when {
+                primaryExamId.isNullOrBlank() -> "Exploring all exams by category."
+                !cleanBranch.isNullOrBlank() -> "Switched to exam & branch ($cleanBranch)."
+                else -> "Exam preferences updated."
+            }
+            onComplete()
+            return
+        }
         viewModelScope.launch {
             repository.saveExamSelection(primaryExamId, primarySubBranch, selectedExamIds, targetDate)
                 .onSuccess {
@@ -342,7 +440,7 @@ class PyqAppViewModel(
                     similarMatches = similar
                 )
                 _explanationCache.value = _explanationCache.value + (question.id to result)
-                repository.incrementAiUsage(profile)
+                incrementAiUsageForCurrentMode(profile)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -415,7 +513,7 @@ class PyqAppViewModel(
                     primaryMatch = topMatch,
                     similarMatches = (near + concept).filter { it.question.id != topMatch?.question?.id }.take(5)
                 )
-                repository.incrementAiUsage(profile)
+                incrementAiUsageForCurrentMode(profile)
 
                 _identificationState.value = UiState.Success(
                     IdentificationPipelineResult(
@@ -454,6 +552,24 @@ class PyqAppViewModel(
 
             val sessionId = if (existing != null) {
                 existing.id
+            } else if (isGuestMode) {
+                val id = "guest_sess_${System.currentTimeMillis()}"
+                val title = if (question != null) {
+                    "${question.examShortName} ${question.year} • ${question.topicName}"
+                } else {
+                    "New PYQ Doubt Session"
+                }
+                val newSession = ChatSession(
+                    id = id,
+                    questionId = question?.id,
+                    examShortName = question?.examShortName,
+                    title = title,
+                    questionSnapshot = question?.questionText?.take(3800),
+                    lastMessagePreview = "",
+                    messageCount = 0
+                )
+                guestChatSessionsFlow.value = listOf(newSession) + guestChatSessionsFlow.value
+                id
             } else {
                 val title = if (question != null) {
                     "${question.examShortName} ${question.year} • ${question.topicName}"
@@ -557,11 +673,23 @@ class PyqAppViewModel(
             try {
                 var sessionId = _activeChatSessionId.value
                 if (sessionId.isNullOrBlank()) {
-                    sessionId = repository.createChatSession(
-                        title = cleanPrompt.ifBlank { "Image Question Chat" }.take(60)
-                    ).getOrElse {
-                        _chatError.value = "Failed to start session: ${formatExactExceptionMessage(it)}"
-                        return@launch
+                    if (isGuestMode) {
+                        val id = "guest_sess_${System.currentTimeMillis()}"
+                        val newSession = ChatSession(
+                            id = id,
+                            title = cleanPrompt.ifBlank { "Image Question Chat" }.take(60),
+                            lastMessagePreview = "",
+                            messageCount = 0
+                        )
+                        guestChatSessionsFlow.value = listOf(newSession) + guestChatSessionsFlow.value
+                        sessionId = id
+                    } else {
+                        sessionId = repository.createChatSession(
+                            title = cleanPrompt.ifBlank { "Image Question Chat" }.take(60)
+                        ).getOrElse {
+                            _chatError.value = "Failed to start session: ${formatExactExceptionMessage(it)}"
+                            return@launch
+                        }
                     }
                     _activeChatSessionId.value = sessionId
                 }
@@ -570,14 +698,27 @@ class PyqAppViewModel(
                 val messageText = cleanPrompt.ifBlank { "Please analyze and solve the attached question image." }
                 val currentHistory = sanitizeChatHistoryForApi(activeChatMessages.value)
 
-                persistedUserMsgId = repository.appendChatMessage(
-                    sessionId = sessionId,
-                    role = "user",
-                    content = messageText,
-                    hasImage = attachedImage != null
-                ).onFailure {
-                    Log.w(TAG, "Failed to persist user chat message", it)
-                }.getOrNull()
+                if (isGuestMode) {
+                    val msgId = "guest_msg_${System.currentTimeMillis()}_u"
+                    persistedUserMsgId = msgId
+                    val userMsg = ChatMessage(
+                        id = msgId,
+                        role = "user",
+                        content = messageText,
+                        hasImage = attachedImage != null
+                    )
+                    val curMap = guestChatMessagesMap.value
+                    guestChatMessagesMap.value = curMap + (sessionId to (curMap[sessionId].orEmpty() + userMsg))
+                } else {
+                    persistedUserMsgId = repository.appendChatMessage(
+                        sessionId = sessionId,
+                        role = "user",
+                        content = messageText,
+                        hasImage = attachedImage != null
+                    ).onFailure {
+                        Log.w(TAG, "Failed to persist user chat message", it)
+                    }.getOrNull()
+                }
 
                 val activeSession = (chatSessionsState.value as? UiState.Success)?.data
                     ?.firstOrNull { it.id == sessionId }
@@ -600,13 +741,30 @@ class PyqAppViewModel(
                 if (finalReply.isBlank()) {
                     throw IllegalStateException("AI returned an empty response. Please try again.")
                 }
-                repository.appendChatMessage(
-                    sessionId = sessionId,
-                    role = "assistant",
-                    content = finalReply,
-                    hasImage = false
-                )
-                repository.incrementAiUsage(profile)
+                if (isGuestMode) {
+                    val replyMsg = ChatMessage(
+                        id = "guest_msg_${System.currentTimeMillis()}_a",
+                        role = "assistant",
+                        content = finalReply,
+                        hasImage = false
+                    )
+                    val curMap = guestChatMessagesMap.value
+                    val updatedList = curMap[sessionId].orEmpty() + replyMsg
+                    guestChatMessagesMap.value = curMap + (sessionId to updatedList)
+                    guestChatSessionsFlow.value = guestChatSessionsFlow.value.map { sess ->
+                        if (sess.id == sessionId) {
+                            sess.copy(lastMessagePreview = finalReply.take(380), messageCount = updatedList.size)
+                        } else sess
+                    }
+                } else {
+                    repository.appendChatMessage(
+                        sessionId = sessionId,
+                        role = "assistant",
+                        content = finalReply,
+                        hasImage = false
+                    )
+                }
+                incrementAiUsageForCurrentMode(profile)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -616,7 +774,12 @@ class PyqAppViewModel(
                 if (!msgId.isNullOrBlank()) {
                     failedChatMessageIds.add(msgId)
                     if (!sId.isNullOrBlank()) {
-                        repository.deleteChatMessage(sId, msgId)
+                        if (isGuestMode) {
+                            val curMap = guestChatMessagesMap.value
+                            guestChatMessagesMap.value = curMap + (sId to curMap[sId].orEmpty().filterNot { it.id == msgId })
+                        } else {
+                            repository.deleteChatMessage(sId, msgId)
+                        }
                     }
                 }
                 _chatError.value = formatExactExceptionMessage(e)
@@ -631,6 +794,22 @@ class PyqAppViewModel(
     fun recordViewerAttempt(question: Question, selectedAnswer: String, timeTakenSec: Int = 30) {
         if (question.verificationStatus == "ai_generated") return
         val correct = isAnswerCorrect(question, selectedAnswer)
+        if (isGuestMode) {
+            val attempt = Attempt(
+                id = "guest_att_${System.currentTimeMillis()}",
+                questionId = question.id,
+                examId = question.examId,
+                examShortName = question.examShortName,
+                subjectName = question.subjectName,
+                topicName = question.topicName,
+                selectedAnswer = selectedAnswer,
+                correct = correct,
+                timeTakenSeconds = timeTakenSec,
+                practiceMode = "viewer"
+            )
+            guestAttemptsFlow.value = listOf(attempt) + guestAttemptsFlow.value
+            return
+        }
         viewModelScope.launch {
             repository.recordAttempt(
                 question = question,
@@ -645,6 +824,27 @@ class PyqAppViewModel(
     fun toggleBookmark(question: Question, folderTag: String = "High Yield") {
         val bookmarks = (bookmarksState.value as? UiState.Success)?.data.orEmpty()
         val exists = bookmarks.any { it.questionId == question.id }
+        if (isGuestMode) {
+            if (exists) {
+                guestBookmarksFlow.value = bookmarks.filterNot { it.questionId == question.id }
+                _feedbackMessage.value = "Removed from bookmarks."
+            } else {
+                val bm = Bookmark(
+                    id = question.id,
+                    questionId = question.id,
+                    examId = question.examId,
+                    examShortName = question.examShortName,
+                    subjectName = question.subjectName,
+                    topicName = question.topicName,
+                    year = question.year,
+                    questionSnippet = question.questionText.take(380),
+                    folderTag = folderTag
+                )
+                guestBookmarksFlow.value = listOf(bm) + bookmarks
+                _feedbackMessage.value = "Saved to bookmarks."
+            }
+            return
+        }
         viewModelScope.launch {
             repository.toggleBookmark(question, currentlyBookmarked = exists, folderTag = folderTag)
                 .onSuccess {
@@ -657,6 +857,39 @@ class PyqAppViewModel(
     }
 
     fun saveStudyNote(noteId: String?, title: String, noteText: String, question: Question? = null) {
+        if (isGuestMode) {
+            val cleanTitle = title.trim()
+            val cleanBody = noteText.trim()
+            if (cleanTitle.isBlank() || cleanBody.isBlank()) {
+                _feedbackMessage.value = "Enter both title and note content."
+                return
+            }
+            val current = guestNotesFlow.value
+            guestNotesFlow.value = if (!noteId.isNullOrBlank()) {
+                current.map { n ->
+                    if (n.id == noteId) {
+                        n.copy(
+                            title = cleanTitle,
+                            noteText = cleanBody,
+                            topicName = question?.topicName ?: n.topicName
+                        )
+                    } else n
+                }
+            } else {
+                listOf(
+                    StudyNote(
+                        id = "guest_note_${System.currentTimeMillis()}",
+                        questionId = question?.id,
+                        examShortName = question?.examShortName,
+                        topicName = question?.topicName,
+                        title = cleanTitle,
+                        noteText = cleanBody
+                    )
+                ) + current
+            }
+            _feedbackMessage.value = "Note saved locally."
+            return
+        }
         viewModelScope.launch {
             repository.saveNote(noteId, title, noteText, question)
                 .onSuccess { _feedbackMessage.value = "Note saved." }
@@ -665,6 +898,11 @@ class PyqAppViewModel(
     }
 
     fun deleteStudyNote(noteId: String) {
+        if (isGuestMode) {
+            guestNotesFlow.value = guestNotesFlow.value.filterNot { it.id == noteId }
+            _feedbackMessage.value = "Note deleted."
+            return
+        }
         viewModelScope.launch {
             repository.deleteNote(noteId)
                 .onSuccess { _feedbackMessage.value = "Note deleted." }
@@ -673,6 +911,10 @@ class PyqAppViewModel(
     }
 
     fun reportQuestion(question: Question, reason: String, details: String) {
+        if (isGuestMode) {
+            _feedbackMessage.value = "Sign in to submit reports."
+            return
+        }
         viewModelScope.launch {
             repository.submitQuestionReport(question, reason, details)
                 .onSuccess { _feedbackMessage.value = "Report submitted for admin verification." }
@@ -714,7 +956,7 @@ class PyqAppViewModel(
                         _feedbackMessage.value = "Could not generate AI practice questions. Please try again."
                         return@launch
                     }
-                    repository.incrementAiUsage(profile)
+                    incrementAiUsageForCurrentMode(profile)
                     launchPracticeState(config, generated, isAiGenerated = true)
                 } catch (e: CancellationException) {
                     throw e
@@ -845,24 +1087,47 @@ class PyqAppViewModel(
             finished = true,
             submittedQuestionIds = state.questions.map { it.id }.toSet()
         )
-        // Persist real PYQ attempts to Firestore (skip AI-generated practice drills from PYQ official stats)
+        // Persist real PYQ attempts (skip AI-generated practice drills from PYQ official stats)
         if (!state.isAiGeneratedPractice) {
-            viewModelScope.launch {
-                val attemptedCount = state.questions.count { !state.answers[it.id].isNullOrBlank() }
-                val perQuestionSec = if (attemptedCount > 0) {
-                    (state.elapsedSeconds / attemptedCount).coerceAtLeast(1)
-                } else 1
-                state.questions.forEach { q ->
+            val attemptedCount = state.questions.count { !state.answers[it.id].isNullOrBlank() }
+            val perQuestionSec = if (attemptedCount > 0) {
+                (state.elapsedSeconds / attemptedCount).coerceAtLeast(1)
+            } else 1
+            if (isGuestMode) {
+                val newAttempts = state.questions.mapNotNull { q ->
                     val ans = state.answers[q.id]
-                    if (!ans.isNullOrBlank()) {
-                        repository.recordAttempt(
-                            question = q,
-                            selectedAnswer = ans,
-                            isCorrect = isAnswerCorrect(q, ans),
-                            timeTakenSeconds = perQuestionSec,
-                            practiceMode = if (state.config.timedMode) "timed" else "untimed",
-                            sessionId = state.sessionId
-                        )
+                    if (ans.isNullOrBlank()) null
+                    else Attempt(
+                        id = "guest_att_${System.currentTimeMillis()}_${q.id}",
+                        questionId = q.id,
+                        examId = q.examId,
+                        examShortName = q.examShortName,
+                        subjectName = q.subjectName,
+                        topicName = q.topicName,
+                        selectedAnswer = ans,
+                        correct = isAnswerCorrect(q, ans),
+                        timeTakenSeconds = perQuestionSec,
+                        practiceMode = if (state.config.timedMode) "timed" else "untimed",
+                        sessionId = state.sessionId
+                    )
+                }
+                if (newAttempts.isNotEmpty()) {
+                    guestAttemptsFlow.value = newAttempts + guestAttemptsFlow.value
+                }
+            } else {
+                viewModelScope.launch {
+                    state.questions.forEach { q ->
+                        val ans = state.answers[q.id]
+                        if (!ans.isNullOrBlank()) {
+                            repository.recordAttempt(
+                                question = q,
+                                selectedAnswer = ans,
+                                isCorrect = isAnswerCorrect(q, ans),
+                                timeTakenSeconds = perQuestionSec,
+                                practiceMode = if (state.config.timedMode) "timed" else "untimed",
+                                sessionId = state.sessionId
+                            )
+                        }
                     }
                 }
             }
@@ -1224,6 +1489,19 @@ class PyqAppViewModel(
                 else expected == actual
             }
             else -> expected == actual || actual.startsWith("$expected)")
+        }
+    }
+
+    private fun incrementAiUsageForCurrentMode(profile: UserProfile?) {
+        if (isGuestMode) {
+            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+            val nextCount = if (profile?.lastAiResetDate == today) (profile.aiCallsToday + 1) else 1
+            guestProfileFlow.value = guestProfileFlow.value?.copy(
+                aiCallsToday = nextCount,
+                lastAiResetDate = today
+            )
+        } else {
+            viewModelScope.launch { repository.incrementAiUsage(profile) }
         }
     }
 

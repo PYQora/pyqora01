@@ -82,7 +82,8 @@ import com.google.firebase.auth.PhoneAuthProvider
 
 @Composable
 fun SplashAndAuthScreen(
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    onContinueAsGuest: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -714,6 +715,24 @@ fun SplashAndAuthScreen(
                             text = "Continue with Google",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    // Guest Mode
+                    OutlinedButton(
+                        onClick = onContinueAsGuest,
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("continue_as_guest_button")
+                    ) {
+                        Text(
+                            text = "Continue as Guest",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }

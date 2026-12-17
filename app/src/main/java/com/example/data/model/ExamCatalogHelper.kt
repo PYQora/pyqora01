@@ -209,8 +209,14 @@ object ExamCatalogHelper {
     @DrawableRes
     fun thumbnailFor(exam: Exam): Int = categoryGroupFor(exam).thumbnailRes
 
+    fun normalizeSubBranch(branch: String?): String {
+        val clean = cleanLabel(branch.orEmpty())
+        if (clean.isEmpty()) return ""
+        return if (clean.equals("CSC", ignoreCase = true)) "CSE" else clean
+    }
+
     fun defaultSubjectsForBranch(exam: Exam, branch: String): List<String> {
-        val cleanBranch = branch.trim()
+        val cleanBranch = normalizeSubBranch(branch)
         if (cleanBranch.isEmpty()) return exam.subjects
         val idLower = exam.id.lowercase()
         val shortLower = exam.shortName.lowercase()
@@ -397,10 +403,10 @@ object ExamCatalogHelper {
      */
     fun resolvedSubjects(exam: Exam?, subBranch: String?): List<String> {
         if (exam == null) return emptyList()
-        val cleanBranch = subBranch?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanBranch = normalizeSubBranch(subBranch).takeIf { it.isNotEmpty() }
         if (cleanBranch != null) {
             val fromFirestore = exam.branchSubjects.entries
-                .firstOrNull { it.key.equals(cleanBranch, ignoreCase = true) }
+                .firstOrNull { normalizeSubBranch(it.key).equals(cleanBranch, ignoreCase = true) }
                 ?.value
                 ?.let { deduplicateSubjects(it) }
             if (!fromFirestore.isNullOrEmpty()) return fromFirestore
@@ -452,7 +458,7 @@ object ExamCatalogHelper {
         if (exam == null) return emptyList()
         val seen = LinkedHashSet<String>()
         val base = exam.subBranches.mapNotNull { raw ->
-            val clean = cleanLabel(raw)
+            val clean = normalizeSubBranch(raw)
             if (clean.isNotEmpty() && seen.add(clean.lowercase())) clean else null
         }
         if ((exam.id.equals("gate_cse", ignoreCase = true) || exam.shortName.equals("GATE", ignoreCase = true)) &&
@@ -471,11 +477,13 @@ object ExamCatalogHelper {
     fun matchesExamAndBranch(question: Question, examId: String?, subBranch: String?): Boolean {
         val matchExam = examId.isNullOrBlank() || question.examId == examId
         if (!matchExam) return false
-        if (subBranch.isNullOrBlank()) return true
+        val normalizedSelected = normalizeSubBranch(subBranch)
+        if (normalizedSelected.isEmpty()) return true
         // When a sub-branch is chosen, match questions explicitly tagged for that branch
         // OR untagged/common questions (e.g., General Aptitude / Engineering Mathematics)
-        return question.subBranch.isNullOrBlank() ||
-            question.subBranch.equals(subBranch, ignoreCase = true)
+        val normalizedQuestionBranch = normalizeSubBranch(question.subBranch)
+        return normalizedQuestionBranch.isEmpty() ||
+            normalizedQuestionBranch.equals(normalizedSelected, ignoreCase = true)
     }
 
     private val rawHtmlRegex = Regex("<\\s*/?\\s*(div|span|br|p|table|tr|td|img|script|style)[^>]*>|&nbsp;|&amp;|&lt;|&gt;", RegexOption.IGNORE_CASE)

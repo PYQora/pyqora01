@@ -154,15 +154,25 @@ private fun PyqCopilotRoot(
 ) {
     val authFlow = remember { Firebase.auth.authStateFlow() }
     val currentUser by authFlow.collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+    var isGuestMode by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(currentUser) {
+        if (currentUser != null) {
+            isGuestMode = false
+        }
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        if (currentUser == null) {
-            SplashAndAuthScreen(onAuthSuccess = { /* AuthStateListener transitions automatically */ })
+        if (currentUser == null && !isGuestMode) {
+            SplashAndAuthScreen(
+                onAuthSuccess = { /* AuthStateListener transitions automatically */ },
+                onContinueAsGuest = { isGuestMode = true }
+            )
         } else {
-            val uid = currentUser!!.uid
+            val uid = currentUser?.uid ?: PyqAppViewModel.GUEST_USER_ID
             key(uid) {
                 val appContext = LocalContext.current.applicationContext
                 val vm: PyqAppViewModel = viewModel(
@@ -180,7 +190,8 @@ private fun PyqCopilotRoot(
                 AuthenticatedPyqShell(
                     viewModel = vm,
                     isDarkTheme = isDarkTheme,
-                    onSetDarkTheme = onSetDarkTheme
+                    onSetDarkTheme = onSetDarkTheme,
+                    onExitGuest = { isGuestMode = false }
                 )
             }
         }
@@ -191,7 +202,8 @@ private fun PyqCopilotRoot(
 private fun AuthenticatedPyqShell(
     viewModel: PyqAppViewModel,
     isDarkTheme: Boolean,
-    onSetDarkTheme: (Boolean) -> Unit
+    onSetDarkTheme: (Boolean) -> Unit,
+    onExitGuest: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -621,10 +633,14 @@ private fun AuthenticatedPyqShell(
                                         onSaveNote = { id, title, body -> viewModel.saveStudyNote(id, title, body) },
                                         onDeleteNote = viewModel::deleteStudyNote,
                                         onSignOut = {
-                                            signOutUser(
-                                                credentialManager = credentialManager,
-                                                scope = scope
-                                            )
+                                            if (viewModel.isGuestMode) {
+                                                onExitGuest()
+                                            } else {
+                                                signOutUser(
+                                                    credentialManager = credentialManager,
+                                                    scope = scope
+                                                )
+                                            }
                                         }
                                     )
                                 }
