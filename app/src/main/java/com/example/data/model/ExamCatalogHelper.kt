@@ -101,7 +101,8 @@ object ExamCatalogHelper {
             "Theory of Computation",
             "Compiler Design",
             "Digital Logic",
-            "General Aptitude"
+            "General Aptitude",
+            "BEU"
         ),
         "ECE" to listOf(
             "Engineering Mathematics",
@@ -112,7 +113,8 @@ object ExamCatalogHelper {
             "Control Systems",
             "Communications",
             "Electromagnetics",
-            "General Aptitude"
+            "General Aptitude",
+            "BEU"
         ),
         "EEE" to listOf(
             "Engineering Mathematics",
@@ -125,7 +127,8 @@ object ExamCatalogHelper {
             "Power Electronics",
             "Analog & Digital Electronics",
             "Electrical Measurements",
-            "General Aptitude"
+            "General Aptitude",
+            "BEU"
         ),
         "EE" to listOf(
             "Engineering Mathematics",
@@ -138,7 +141,8 @@ object ExamCatalogHelper {
             "Power Electronics",
             "Analog & Digital Electronics",
             "Electrical Measurements",
-            "General Aptitude"
+            "General Aptitude",
+            "BEU"
         ),
         "ME" to listOf(
             "Engineering Mathematics",
@@ -150,7 +154,8 @@ object ExamCatalogHelper {
             "Heat Transfer",
             "Manufacturing Engineering",
             "Industrial Engineering",
-            "General Aptitude"
+            "General Aptitude",
+            "BEU"
         ),
         "CE" to listOf(
             "Engineering Mathematics",
@@ -160,7 +165,8 @@ object ExamCatalogHelper {
             "Environmental Engineering",
             "Transportation Engineering",
             "Geomatics Engineering",
-            "General Aptitude"
+            "General Aptitude",
+            "BEU"
         ),
         "DA" to listOf(
             "Probability & Statistics",
@@ -171,7 +177,8 @@ object ExamCatalogHelper {
             "Database Management",
             "Machine Learning",
             "Artificial Intelligence",
-            "General Aptitude"
+            "General Aptitude",
+            "BEU"
         )
     )
 
@@ -404,17 +411,31 @@ object ExamCatalogHelper {
     fun resolvedSubjects(exam: Exam?, subBranch: String?): List<String> {
         if (exam == null) return emptyList()
         val cleanBranch = normalizeSubBranch(subBranch).takeIf { it.isNotEmpty() }
+        val idLower = exam.id.lowercase()
+        val shortLower = exam.shortName.lowercase()
+        val isGate = idLower == "gate_cse" || idLower.startsWith("gate") || shortLower == "gate"
+
+        var base: List<String> = emptyList()
         if (cleanBranch != null) {
             val fromFirestore = exam.branchSubjects.entries
                 .firstOrNull { normalizeSubBranch(it.key).equals(cleanBranch, ignoreCase = true) }
                 ?.value
                 ?.let { deduplicateSubjects(it) }
-            if (!fromFirestore.isNullOrEmpty()) return fromFirestore
-
-            val builtIn = deduplicateSubjects(defaultSubjectsForBranch(exam, cleanBranch))
-            if (builtIn.isNotEmpty()) return builtIn
+            if (!fromFirestore.isNullOrEmpty()) {
+                base = fromFirestore
+            } else {
+                val builtIn = deduplicateSubjects(defaultSubjectsForBranch(exam, cleanBranch))
+                if (builtIn.isNotEmpty()) base = builtIn
+            }
         }
-        return deduplicateSubjects(exam.subjects)
+        if (base.isEmpty()) {
+            base = deduplicateSubjects(exam.subjects)
+        }
+        return if (isGate && base.none { subjectsMatch(it, "BEU") }) {
+            base + "BEU"
+        } else {
+            base
+        }
     }
 
     /**

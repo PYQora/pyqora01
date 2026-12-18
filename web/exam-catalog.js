@@ -76,7 +76,8 @@ export const DEFAULT_GATE_BRANCH_SUBJECTS = {
     "Theory of Computation",
     "Compiler Design",
     "Digital Logic",
-    "General Aptitude"
+    "General Aptitude",
+    "BEU"
   ],
   ECE: [
     "Engineering Mathematics",
@@ -87,7 +88,8 @@ export const DEFAULT_GATE_BRANCH_SUBJECTS = {
     "Control Systems",
     "Communications",
     "Electromagnetics",
-    "General Aptitude"
+    "General Aptitude",
+    "BEU"
   ],
   EEE: [
     "Engineering Mathematics",
@@ -100,7 +102,8 @@ export const DEFAULT_GATE_BRANCH_SUBJECTS = {
     "Power Electronics",
     "Analog & Digital Electronics",
     "Electrical Measurements",
-    "General Aptitude"
+    "General Aptitude",
+    "BEU"
   ],
   EE: [
     "Engineering Mathematics",
@@ -113,7 +116,8 @@ export const DEFAULT_GATE_BRANCH_SUBJECTS = {
     "Power Electronics",
     "Analog & Digital Electronics",
     "Electrical Measurements",
-    "General Aptitude"
+    "General Aptitude",
+    "BEU"
   ],
   ME: [
     "Engineering Mathematics",
@@ -125,7 +129,8 @@ export const DEFAULT_GATE_BRANCH_SUBJECTS = {
     "Heat Transfer",
     "Manufacturing Engineering",
     "Industrial Engineering",
-    "General Aptitude"
+    "General Aptitude",
+    "BEU"
   ],
   CE: [
     "Engineering Mathematics",
@@ -135,7 +140,8 @@ export const DEFAULT_GATE_BRANCH_SUBJECTS = {
     "Environmental Engineering",
     "Transportation Engineering",
     "Geomatics Engineering",
-    "General Aptitude"
+    "General Aptitude",
+    "BEU"
   ],
   DA: [
     "Probability & Statistics",
@@ -146,7 +152,8 @@ export const DEFAULT_GATE_BRANCH_SUBJECTS = {
     "Database Management",
     "Machine Learning",
     "Artificial Intelligence",
-    "General Aptitude"
+    "General Aptitude",
+    "BEU"
   ]
 };
 
@@ -389,17 +396,29 @@ export function defaultSubjectsForBranch(exam, branch) {
 export function resolvedSubjects(exam, subBranch) {
   if (!exam) return [];
   const clean = normalizeSubBranch(subBranch);
+  const idLower = String(exam.id || "").toLowerCase();
+  const shortLower = String(exam.shortName || "").toLowerCase();
+  const isGate = idLower === "gate_cse" || idLower.startsWith("gate") || shortLower === "gate";
+  let list = [];
   if (clean) {
     if (exam.branchSubjects && typeof exam.branchSubjects === "object") {
       const matchKey = Object.keys(exam.branchSubjects).find(k => normalizeSubBranch(k).toLowerCase() === clean.toLowerCase());
       if (matchKey && Array.isArray(exam.branchSubjects[matchKey]) && exam.branchSubjects[matchKey].length > 0) {
-        return deduplicateSubjects(exam.branchSubjects[matchKey]);
+        list = deduplicateSubjects(exam.branchSubjects[matchKey]);
       }
     }
-    const builtIn = deduplicateSubjects(defaultSubjectsForBranch(exam, clean));
-    if (builtIn.length > 0) return builtIn;
+    if (list.length === 0) {
+      const builtIn = deduplicateSubjects(defaultSubjectsForBranch(exam, clean));
+      if (builtIn.length > 0) list = builtIn;
+    }
   }
-  return deduplicateSubjects(exam.subjects || []);
+  if (list.length === 0) {
+    list = deduplicateSubjects(exam.subjects || []);
+  }
+  if (isGate && !list.some(s => subjectsMatch(s, "BEU"))) {
+    list = [...list, "BEU"];
+  }
+  return list;
 }
 
 export function configuredChaptersForSubject(exam, subjectName) {

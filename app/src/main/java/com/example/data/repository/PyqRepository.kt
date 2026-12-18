@@ -926,18 +926,32 @@ class PyqRepository(
             }
 
             val existingGate = existingById["gate_cse"]
-            if (existingGate != null && (existingGate.branchSubjects.isEmpty() || existingGate.subBranches.none { it.equals("EEE", ignoreCase = true) })) {
-                val mergedBranches = (existingGate.subBranches + listOf("CSE", "ECE", "EEE", "EE", "ME", "CE", "DA")).distinct().take(25)
-                val mergedMap = com.example.data.model.ExamCatalogHelper.defaultGateBranchSubjects + existingGate.branchSubjects
-                batch.update(
-                    db.collection("exams").document("gate_cse"),
-                    mapOf(
-                        "subBranches" to mergedBranches,
-                        "branchSubjects" to mergedMap,
-                        "updatedAt" to FieldValue.serverTimestamp()
+            if (existingGate != null) {
+                val needsBranches = existingGate.branchSubjects.isEmpty() || existingGate.subBranches.none { it.equals("EEE", ignoreCase = true) }
+                val needsBeuInSubjects = existingGate.subjects.none { ExamCatalogHelper.subjectsMatch(it, "BEU") }
+                val needsBeuInBranches = ExamCatalogHelper.defaultGateBranchSubjects.keys.any { branchKey ->
+                    val existingList = existingGate.branchSubjects[branchKey]
+                    existingList == null || existingList.none { ExamCatalogHelper.subjectsMatch(it, "BEU") }
+                }
+                if (needsBranches || needsBeuInSubjects || needsBeuInBranches) {
+                    val mergedBranches = (existingGate.subBranches + listOf("CSE", "ECE", "EEE", "EE", "ME", "CE", "DA")).distinct().take(25)
+                    val mergedSubjects = ExamCatalogHelper.deduplicateSubjects(existingGate.subjects + listOf("BEU"))
+                    val mergedMap = (ExamCatalogHelper.defaultGateBranchSubjects.keys + existingGate.branchSubjects.keys).associateWith { key ->
+                        val cur = existingGate.branchSubjects[key]
+                        val def = ExamCatalogHelper.defaultGateBranchSubjects[key].orEmpty()
+                        if (cur.isNullOrEmpty()) def else ExamCatalogHelper.deduplicateSubjects(cur + if (key in ExamCatalogHelper.defaultGateBranchSubjects) listOf("BEU") else emptyList())
+                    }
+                    batch.update(
+                        db.collection("exams").document("gate_cse"),
+                        mapOf(
+                            "subjects" to mergedSubjects,
+                            "subBranches" to mergedBranches,
+                            "branchSubjects" to mergedMap,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                )
-                ops++
+                    ops++
+                }
             }
 
             if (ops > 0) {

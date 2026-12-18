@@ -1748,7 +1748,7 @@ function renderLeftSidebar(exam, branch, scopedQs) {
     subjects.length ? el("div", {},
       el("div", { class: "sidebar-section-label" }, "Subjects"),
       el("div", { class: "sidebar-subjects" },
-        ...subjects.slice(0, 12).map(subj => {
+        ...subjects.slice(0, 20).map(subj => {
           const isActive = (state.tab === "home" && subjectsMatch(state.fSubject, subj)) ||
             (state.tab === "explore" && subjectsMatch(state.exploreOpenedSubject, subj));
           return el("button", {
